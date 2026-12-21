@@ -58,8 +58,9 @@ pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, 
     if count == 0 || table + count * entry_size > size {
         return Err("the program header table runs past the file");
     }
-    // The table itself is small: a few hundred bytes for any program here.
-    let mut table_bytes = [0u8; 8 * 64];
+    // The table is a few hundred bytes for the programs here, and room is kept
+    // for more: a program that links a lot of segments has a longer one.
+    let mut table_bytes = [0u8; 32 * 64];
     let table_size = count * entry_size;
     if table_size > table_bytes.len() {
         return Err("too many program headers");
