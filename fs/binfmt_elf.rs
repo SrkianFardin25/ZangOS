@@ -8,6 +8,7 @@
 //! address the program was linked at, and returns the entry point. The segments
 //! are identity-mapped, so writing to the address is writing to that memory.
 
+use crate::drivers::ata::disk;
 use crate::fs;
 
 const PT_LOAD: u32 = 1;
@@ -23,40 +24,58 @@ pub struct Loaded {
 
 pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, &'static str> {
     let file = fs::get(index).ok_or("no such file")?;
-    let image = fs::read_all(file)?;
-    if image.len() < 64 || &image[0..4] != b"\x7fELF" {
+    // The header is read into this call's own buffer and each segment is copied
+    // straight from the disk into the program's window. Nothing is shared
+    // between processes: one of them can be stopped half way through a read of
+    // its own, and a buffer the whole kernel shares would hand it the other
+    // one's bytes.
+    let size = file.size as usize;
+    if size < 64 {
         return Err("not an ELF file");
     }
-    if image[4] != crate::arch::ELF_CLASS {
+    let mut header = [0u8; disk::SECTOR_SIZE];
+    let first = header.len().min(size);
+    fs::read_at(file, 0, &mut header[..first])?;
+    if &header[0..4] != b"\x7fELF" {
+        return Err("not an ELF file");
+    }
+    if header[4] != crate::arch::ELF_CLASS {
         return Err("this kernel cannot run that kind of ELF file");
     }
-    if word(image, 16) as u16 != ET_EXEC {
+    if word(&header, 16) as u16 != ET_EXEC {
         return Err("not a static executable");
     }
-    let entry = double(image, 24);
-    let table = double(image, 32) as usize;
+    let entry = double(&header, 24);
+    let table = double(&header, 32) as usize;
     let mut phdr = crate::arch::paging::WINDOW + table as u64;
-    let entry_size = half(image, 54) as usize;
+    let entry_size = half(&header, 54) as usize;
     // A program header is seven words on this machine, and a file that says
     // anything smaller is not one this loader can walk.
     if entry_size < crate::arch::POINTER_BYTES * 7 {
         return Err("the program header table is too small for this machine");
     }
-    let count = half(image, 56) as usize;
+    let count = half(&header, 56) as usize;
+    if count == 0 || table + count * entry_size > size {
+        return Err("the program header table runs past the file");
+    }
+    // The table itself is small: a few hundred bytes for any program here.
+    let mut table_bytes = [0u8; 8 * 64];
+    let table_size = count * entry_size;
+    if table_size > table_bytes.len() {
+        return Err("too many program headers");
+    }
+    fs::read_at(file, table, &mut table_bytes[..table_size])?;
 
     for index in 0..count {
-        let base = table + index * entry_size;
-        if base + 56 > image.len() {
-            return Err("the program header table runs past the file");
-        }
-        if word(image, base) != PT_LOAD {
+        let base = index * entry_size;
+        if word(&table_bytes, base) != PT_LOAD {
             continue;
         }
-        let offset = double(image, base + 8) as usize;
-        let address = double(image, base + 16);
-        let file_size = double(image, base + 32) as usize;
-        let memory_size = double(image, base + 40) as usize;
-        if offset + file_size > image.len() || memory_size < file_size {
+        let offset = double(&table_bytes, base + 8) as usize;
+        let address = double(&table_bytes, base + 16);
+        let file_size = double(&table_bytes, base + 32) as usize;
+        let memory_size = double(&table_bytes, base + 40) as usize;
+        if offset + file_size > size || memory_size < file_size {
             return Err("a segment runs past the file");
         }
         if address < crate::arch::paging::WINDOW {
@@ -70,15 +89,23 @@ pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, 
             phdr = address + (table - offset) as u64;
         }
         let physical = crate::arch::paging::physical(space, address);
+        let mut copied = 0;
+        let mut block = [0u8; disk::SECTOR_SIZE];
+        while copied < file_size {
+            let take = (file_size - copied).min(block.len());
+            fs::read_at(file, offset + copied, &mut block[..take])?;
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    block.as_ptr(),
+                    (physical as *mut u8).add(copied),
+                    take,
+                );
+            }
+            copied += take;
+        }
         unsafe {
-            let target = physical as *mut u8;
-            core::ptr::copy_nonoverlapping(
-                image[offset..offset + file_size].as_ptr(),
-                target,
-                file_size,
-            );
             for index in file_size..memory_size {
-                core::ptr::write_volatile(target.add(index), 0);
+                core::ptr::write_volatile((physical as *mut u8).add(index), 0);
             }
         }
     }
