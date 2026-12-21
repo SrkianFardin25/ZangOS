@@ -8,12 +8,12 @@
 use crate::disk;
 
 const SUPERBLOCK_LBA: u32 = 201;
-/// The directory takes four sectors; the first one holds the magic and the
+/// The directory takes six sectors; the first one holds the magic and the
 /// count, and the rest hold the entries.
-const DIRECTORY_SECTORS: u32 = 4;
+const DIRECTORY_SECTORS: u32 = 6;
 const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
-const ENTRY_SIZE: usize = 32;
+const ENTRY_SIZE: usize = 40;
 /// The parent of an entry at the top of the tree.
 const ROOT: u32 = u32::MAX;
 /// The root itself has no entry of its own; a path that names only the root
@@ -24,7 +24,7 @@ pub const ROOT_ID: u32 = ROOT;
 pub const KIND_DIRECTORY: u32 = 1;
 /// A link: the entry's data is the path it stands for.
 const KIND_SYMLINK: u32 = 2;
-pub const MAX_FILES: usize = 32;
+pub const MAX_FILES: usize = 64;
 /// The largest program the loader can hold. A static busybox is around a
 /// megabyte, so this is well above what the loader needed before.
 const MAX_CONTENTS: usize = 4 * 1024 * 1024;
@@ -38,6 +38,11 @@ pub struct File {
     /// The directory this entry lives in; `ROOT` is the top.
     pub parent: u32,
     kind: u32,
+    /// Who may read, write and run it, the way a Unix mode says it.
+    pub mode: u32,
+    /// The user that owns it. Everything is made by root, so it is 0 until a
+    /// program says otherwise.
+    pub uid: u32,
 }
 
 impl File {
@@ -48,6 +53,8 @@ impl File {
         size: 0,
         parent: ROOT,
         kind: 0,
+        mode: 0o644,
+        uid: 0,
     };
 
     pub fn is_dir(&self) -> bool {
@@ -116,6 +123,18 @@ pub fn mount() -> Result<usize, &'static str> {
                 superblock[base + NAME_SIZE + 13],
                 superblock[base + NAME_SIZE + 14],
                 superblock[base + NAME_SIZE + 15],
+            ]);
+            file.mode = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 16],
+                superblock[base + NAME_SIZE + 17],
+                superblock[base + NAME_SIZE + 18],
+                superblock[base + NAME_SIZE + 19],
+            ]);
+            file.uid = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 20],
+                superblock[base + NAME_SIZE + 21],
+                superblock[base + NAME_SIZE + 22],
+                superblock[base + NAME_SIZE + 23],
             ]);
             let files = core::ptr::addr_of_mut!(FILES) as *mut File;
             files.add(index).write(file);
@@ -337,6 +356,12 @@ pub fn create(name: &str, parent: u32, kind: u32) -> Result<usize, &'static str>
     file.size = 0;
     file.parent = parent;
     file.kind = kind;
+    file.mode = match kind {
+        KIND_DIRECTORY => 0o755,
+        KIND_SYMLINK => 0o777,
+        _ => 0o644,
+    };
+    file.uid = 0;
     unsafe {
         let files = core::ptr::addr_of_mut!(FILES) as *mut File;
         files.add(count).write(file);
@@ -425,6 +450,33 @@ pub fn symlink(target: &str, name: &str, parent: u32) -> Result<usize, &'static 
     let index = create(name, parent, KIND_SYMLINK)?;
     write(index, 0, target.as_bytes())?;
     Ok(index)
+}
+
+/// Sets what a file's owner, its group and everyone else may do with it.
+pub fn chmod(index: usize, mode: u32) -> Result<(), &'static str> {
+    let Some(file) = get(index) else {
+        return Err("no such file");
+    };
+    if file.is_dir() && index == ROOT_INDEX {
+        return Err("no such file");
+    }
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        (*files.add(index)).mode = mode & 0o7777;
+    }
+    save_directory()
+}
+
+/// Sets who owns a file.
+pub fn chown(index: usize, uid: u32) -> Result<(), &'static str> {
+    if get(index).is_none() {
+        return Err("no such file");
+    }
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        (*files.add(index)).uid = uid;
+    }
+    save_directory()
 }
 
 /// Empties a file, for a program that opens it to write it again.
@@ -586,6 +638,10 @@ fn save_directory() -> Result<(), &'static str> {
             .copy_from_slice(&file.parent.to_le_bytes());
         superblock[base + NAME_SIZE + 12..base + NAME_SIZE + 16]
             .copy_from_slice(&file.kind.to_le_bytes());
+        superblock[base + NAME_SIZE + 16..base + NAME_SIZE + 20]
+            .copy_from_slice(&file.mode.to_le_bytes());
+        superblock[base + NAME_SIZE + 20..base + NAME_SIZE + 24]
+            .copy_from_slice(&file.uid.to_le_bytes());
     }
     for sector_index in 0..DIRECTORY_SECTORS {
         let at = sector_index as usize * disk::SECTOR_SIZE;

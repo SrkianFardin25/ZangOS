@@ -22,7 +22,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 30 entries on the disk",
+    "FS: 32 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -426,7 +426,7 @@ SESSIONS = [
                 "FS: kept.txt 5 bytes: kept",
             ],
             "absent": [
-                "FS: 30 entries",
+                "FS: 32 entries",
             ],
         },
     },
@@ -572,6 +572,39 @@ SESSIONS = [
             "not found",
             "Permission denied",
             "File exists",
+        ],
+    },
+    {
+        # What a file's mode says is what a program may do with it: a file with
+        # no read bit cannot be read, and a program with no execute bit is not
+        # run, until chmod says otherwise.
+        "name": "chmod",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "e", "c", "h", "o", "spc", "x", "spc", "shift-dot", "spc", "f",
+            "dot", "t", "x", "t", "ret",
+            "c", "h", "m", "o", "d", "spc", "0", "0", "0", "spc", "f", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "f", "dot", "t", "x", "t", "ret",
+            "c", "h", "m", "o", "d", "spc", "6", "4", "4", "spc", "f", "dot",
+            "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "f", "dot", "t", "x", "t", "ret",
+            "c", "h", "m", "o", "d", "spc", "6", "4", "4", "spc", "h", "e",
+            "l", "l", "o", "ret",
+            "slash", "h", "e", "l", "l", "o", "ret",
+            "c", "h", "m", "o", "d", "spc", "7", "5", "5", "spc", "h", "e",
+            "l", "l", "o", "ret",
+            "slash", "h", "e", "l", "l", "o", "ret",
+        ],
+        "expect": [
+            "can't open 'f.txt': Permission denied",
+            "hello is not executable",
+            "hello from a Linux binary",
+        ],
+        "absent": [
+            "not found",
+            "unknown number",
         ],
     },
     {

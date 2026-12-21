@@ -20,7 +20,7 @@ PT_LOAD = 1
 FS_LBA = 201
 FS_MAGIC = b"ZFS1"
 NAME = 16
-ENTRY = 32  # name, first sector, size, parent directory, kind
+ENTRY = 40  # name, first sector, size, parent directory, kind, mode, owner
 ROOT = 0xFFFFFFFF  # the parent of everything at the top
 KIND_FILE = 0
 KIND_DIRECTORY = 1
@@ -28,7 +28,7 @@ KIND_SYMLINK = 2
 # The directory is four sectors: room for every entry the kernel can hold
 # (MAX_FILES is 32) and for the ones a session makes while it runs. The kernel
 # keeps the same number in kernel/src/fs.rs.
-DIRECTORY_SECTORS = 4
+DIRECTORY_SECTORS = 6
 DIRECTORY_BYTES = DIRECTORY_SECTORS * SECTOR
 # Sectors after the last file that belong to no file, for files a program
 # creates while the system is running.
@@ -56,6 +56,8 @@ DIRECTORIES = [
             ("mv", b"/busybox", KIND_SYMLINK),
             ("wc", b"/busybox", KIND_SYMLINK),
             ("ln", b"/busybox", KIND_SYMLINK),
+            ("chmod", b"/busybox", KIND_SYMLINK),
+            ("chown", b"/busybox", KIND_SYMLINK),
         ],
     ),
 ]
@@ -94,6 +96,11 @@ def add_filesystem(image: bytearray) -> int:
         directory[base + NAME + 4 : base + NAME + 8] = len(contents).to_bytes(4, "little")
         directory[base + NAME + 8 : base + NAME + 12] = parent.to_bytes(4, "little")
         directory[base + NAME + 12 : base + NAME + 16] = kind.to_bytes(4, "little")
+        # What a program may do with it, and who owns it: the kernel checks
+        # these when a file is opened or a program is run.
+        mode = {KIND_DIRECTORY: 0o755, KIND_SYMLINK: 0o777}.get(kind, 0o644)
+        directory[base + NAME + 16 : base + NAME + 20] = mode.to_bytes(4, "little")
+        directory[base + NAME + 20 : base + NAME + 24] = (0).to_bytes(4, "little")
 
     image.extend(directory)
     for name, contents, _parent, kind in entries:
