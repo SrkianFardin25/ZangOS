@@ -126,17 +126,33 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_MMAP => mmap(second as usize) as u64,
         SYS_BRK => brk(first),
         SYS_GETPID => crate::kernel::process::current(),
-        SYS_STAT | SYS_LSTAT => stat(
+        SYS_STAT => stat(
             first as *const u8,
             c_string(first as *const u8).1,
             second as *mut u8,
+            true,
+        ) as u64,
+        // A description of the entry itself, not of what a link at the end of the
+        // path points at: a program that asks about a link has to be told the
+        // link is there even when its target is not.
+        SYS_LSTAT => stat(
+            first as *const u8,
+            c_string(first as *const u8).1,
+            second as *mut u8,
+            false,
         ) as u64,
         SYS_NEWFSTATAT => {
             let length = c_string(second as *const u8).1;
             if length == 0 {
                 fstat(first, third as *mut u8) as u64
             } else {
-                stat(second as *const u8, length, third as *mut u8) as u64
+                // AT_SYMLINK_NOFOLLOW is the flag that asks for the entry itself.
+                stat(
+                    second as *const u8,
+                    length,
+                    third as *mut u8,
+                    fourth & AT_SYMLINK_NOFOLLOW == 0,
+                ) as u64
             }
         }
         SYS_MUNMAP => 0,
@@ -541,12 +557,21 @@ const S_IFDIR: u32 = 0o040000;
 const S_IFREG: u32 = 0o100000;
 const MODE_FILE: u32 = S_IFREG | 0o644;
 const MODE_DIRECTORY: u32 = S_IFDIR | 0o755;
+const S_IFLNK: u32 = 0o120000;
+const MODE_LINK: u32 = S_IFLNK | 0o777;
+/// The flag that asks a path lookup not to follow a link at the end of it.
+const AT_SYMLINK_NOFOLLOW: u64 = 0x100;
 
 /// Fills in the description of a file that a program asks for by path.
-fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
+fn stat(path: *const u8, length: usize, out: *mut u8, follow: bool) -> i64 {
     let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
     let name = core::str::from_utf8(name).unwrap_or("");
-    let Some(index) = resolve_path(name) else {
+    let found = if follow {
+        resolve_path(name)
+    } else {
+        entry_at(name)
+    };
+    let Some(index) = found else {
         return ENOENT;
     };
     let root = index == fs::ROOT_INDEX;
@@ -555,6 +580,7 @@ fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
         return ENOENT;
     }
     let directory = root || file.is_some_and(|file| file.is_dir());
+    let link = file.is_some_and(|file| file.is_link());
     let size = file.map(|file| file.size as u64).unwrap_or(0);
     unsafe {
         let out = core::slice::from_raw_parts_mut(out, STAT_SIZE);
@@ -563,11 +589,14 @@ fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
         }
         put(out, 8, index as u64 + 1); // st_ino
         put(out, 16, 1); // st_nlink
-        put(
-            out,
-            24,
-            if directory { MODE_DIRECTORY } else { MODE_FILE } as u64,
-        ); // st_mode
+        let mode = if directory {
+            MODE_DIRECTORY
+        } else if link {
+            MODE_LINK
+        } else {
+            MODE_FILE
+        };
+        put(out, 24, mode as u64); // st_mode
         put(out, 48, size); // st_size
         put(out, 56, 4096); // st_blksize
         put(out, 64, size.div_ceil(512)); // st_blocks
@@ -746,7 +775,10 @@ fn rename_path(old: *const u8, new: *const u8) -> i64 {
 fn remove_entry(path: *const u8) -> i64 {
     let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
-    let Some(index) = resolve_path(name) else {
+    // The entry a path names, not what a link at the end of it points at: taking
+    // a link off the directory must leave the file it names alone, and a link
+    // that points at nothing must still come off.
+    let Some(index) = entry_at(name) else {
         return ENOENT;
     };
     if index == fs::ROOT_INDEX {

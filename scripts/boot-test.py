@@ -619,6 +619,43 @@ SESSIONS = [
         ],
     },
     {
+        # Removing a link removes the link, not what it points at: the file the
+        # link names has to still be there afterwards, and a link that points at
+        # nothing has to come off the directory like any other entry.
+        "name": "unlink-link",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "type": [
+            "l", "n", "spc", "minus", "s", "spc", "slash", "m", "o", "t", "d",
+            "dot", "t", "x", "t", "spc", "slash", "l", "i", "n", "k", "dot",
+            "t", "x", "t", "ret", "c", "a", "t", "spc", "slash", "l", "i",
+            "n", "k", "dot", "t", "x", "t", "ret", "r", "m", "spc", "minus",
+            "f", "spc", "slash", "l", "i", "n", "k", "dot", "t", "x", "t",
+            "ret", "w", "c", "spc", "minus", "c", "spc", "slash", "m", "o", "t",
+            "d", "dot", "t", "x", "t", "ret", "c", "a", "t", "spc", "slash",
+            "l", "i", "n", "k", "dot", "t", "x", "t", "ret", "l", "n",
+            "spc", "minus", "s", "spc", "slash", "n", "o", "w", "h", "e", "r",
+            "e", "dot", "t", "x", "t", "spc", "slash", "d", "e", "a", "d",
+            "dot", "t", "x", "t", "ret", "r", "m", "spc", "minus", "f", "spc",
+            "slash", "d", "e", "a", "d", "dot", "t", "x", "t", "ret", "l",
+            "n", "spc", "minus", "s", "spc", "slash", "n", "o", "w", "h", "e",
+            "r", "e", "dot", "t", "x", "t", "spc", "slash", "d", "e", "a",
+            "d", "dot", "t", "x", "t", "ret", "e", "c", "h", "o", "spc",
+            "u", "n", "l", "i", "n", "k", "d", "o", "n", "e", "ret",
+        ],
+        "expect": [
+            "59 /motd.txt",
+            "can't open '/link.txt'",
+            "unlinkdone",
+        ],
+        "absent": [
+            "File exists",
+            "not found",
+            "Permission denied",
+        ],
+    },
+    {
         "name": "sleepy",
         "wait": ["TICKS: 200"],
         "keys": [("t", "ELF: loaded /sleepy")],
