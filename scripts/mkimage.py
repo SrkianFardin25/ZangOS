@@ -25,8 +25,11 @@ ROOT = 0xFFFFFFFF  # the parent of everything at the top
 KIND_FILE = 0
 KIND_DIRECTORY = 1
 KIND_SYMLINK = 2
-# The directory is two sectors, so there is room for the files and the links.
-DIRECTORY_BYTES = 2 * SECTOR
+# The directory is four sectors: room for every entry the kernel can hold
+# (MAX_FILES is 32) and for the ones a session makes while it runs. The kernel
+# keeps the same number in kernel/src/fs.rs.
+DIRECTORY_SECTORS = 4
+DIRECTORY_BYTES = DIRECTORY_SECTORS * SECTOR
 # Sectors after the last file that belong to no file, for files a program
 # creates while the system is running.
 SPARE_SECTORS = 64

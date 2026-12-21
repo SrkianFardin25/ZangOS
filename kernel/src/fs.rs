@@ -8,8 +8,9 @@
 use crate::disk;
 
 const SUPERBLOCK_LBA: u32 = 201;
-/// The directory takes two sectors; the first one holds the magic and the count.
-const DIRECTORY_SECTORS: u32 = 2;
+/// The directory takes four sectors; the first one holds the magic and the
+/// count, and the rest hold the entries.
+const DIRECTORY_SECTORS: u32 = 4;
 const MAGIC: &[u8; 4] = b"ZFS1";
 const NAME_SIZE: usize = 16;
 const ENTRY_SIZE: usize = 32;
