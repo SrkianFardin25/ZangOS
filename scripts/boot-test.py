@@ -457,7 +457,7 @@ SESSIONS = [
             "c", "d", "spc", "slash", "w", "o", "r", "k", "ret",
         ],
         "expect": [
-            "/work #",
+            "/work $",
             "note.txt",
             "Directory not empty",
             "can't open 'note.txt'",
