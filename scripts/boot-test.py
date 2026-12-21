@@ -849,11 +849,36 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
     return (not failure), failure
 
 
+def check_image_is_current(image: str) -> str:
+    """The image has to be newer than the kernel, and the kernel newer than the
+    sources it was built from: a stale image is a test of the wrong program."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    kernel = os.path.join(root, "target/x86_64-unknown-none/release/zangos-kernel")
+    if not os.path.exists(kernel):
+        return f"there is no kernel at {kernel}"
+    if os.path.getmtime(image) < os.path.getmtime(kernel):
+        return f"{image} is older than the kernel it should carry"
+    newest = 0.0
+    for folder, _directories, files in os.walk(root):
+        if "/target" in folder or "/.git" in folder:
+            continue
+        for name in files:
+            if name.endswith(".rs"):
+                newest = max(newest, os.path.getmtime(os.path.join(folder, name)))
+    if newest and os.path.getmtime(kernel) < newest:
+        return "the kernel is older than its sources: build the image again"
+    return ""
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3):
         print("usage: boot-test.py <image> [artifacts dir]", file=sys.stderr)
         return 2
     image = os.path.abspath(sys.argv[1])
+    stale = check_image_is_current(image)
+    if stale:
+        print(f"stale image: {stale}", file=sys.stderr)
+        return 2
     artifacts = os.path.abspath(sys.argv[2] if len(sys.argv) == 3 else "artifacts")
     os.makedirs(artifacts, exist_ok=True)
 

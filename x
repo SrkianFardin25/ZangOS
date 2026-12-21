@@ -25,6 +25,12 @@ ACCESS_BIN="target/access-linux"
 BUSYBOX="target/busybox"
 
 build() {
+    # Cargo's freshness check has missed a tree that was rebased or checked out
+    # under it, and an image built from a stale kernel is a test that proves
+    # nothing: the source changes, the build says "Finished", and the image still
+    # carries the kernel from before. The kernel links in a couple of seconds, so
+    # the binary is removed first and always built again.
+    cargo clean --release --target x86_64-unknown-none -p zangos-kernel 2>/dev/null || true
     cargo build --release --target x86_64-unknown-none
 }
 
