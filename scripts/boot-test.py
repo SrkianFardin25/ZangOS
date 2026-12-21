@@ -22,7 +22,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 31 entries on the disk",
+    "FS: 32 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -653,6 +653,27 @@ SESSIONS = [
             "File exists",
             "not found",
             "Permission denied",
+        ],
+    },
+    {
+        # The question a shell asks before it runs a name it was given: may this
+        # program use that file? The answer for a file that is not there has to
+        # come back as an error rather than as a success.
+        "name": "access",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "type": [
+            "slash", "a", "c", "c", "e", "s", "s", "ret",
+        ],
+        "expect": [
+            "access: ok",
+            "access: done",
+        ],
+        "absent": [
+            "access: wrong answer",
+            "unknown number",
+            "not found",
         ],
     },
     {
