@@ -109,11 +109,33 @@ def add_filesystem(image: bytearray) -> int:
     return len(entries)
 
 
+def newest_source(root: str) -> float:
+    newest = 0.0
+    for folder, _directories, files in os.walk(root):
+        if "/target" in folder or "/.git" in folder:
+            continue
+        for name in files:
+            if name.endswith(".rs"):
+                at = os.path.join(folder, name)
+                newest = max(newest, os.path.getmtime(at))
+    return newest
+
+
 def main() -> int:
     if len(sys.argv) < 3:
         print("usage: mkimage.py <kernel.elf> <image> [linux binary ...]", file=sys.stderr)
         return 2
     elf_path, image_path = sys.argv[1], sys.argv[2]
+    # A kernel binary older than its sources means the build did not happen, and
+    # an image packed from it would be tested as if it were the new code.
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    newest = newest_source(root)
+    if newest and os.path.getmtime(elf_path) < newest:
+        print(
+            f"{elf_path} is older than the sources it was built from: build the kernel first",
+            file=sys.stderr,
+        )
+        return 1
     for path in sys.argv[3:]:
         name = os.path.basename(path).removesuffix("-linux")
         with open(path, "rb") as handle:
@@ -170,6 +192,12 @@ def main() -> int:
     count = add_filesystem(image)
     with open(image_path, "wb") as handle:
         handle.write(image)
+    # Read it back: the image has to carry this kernel, byte for byte, or every
+    # test that boots it is a test of something else.
+    written = open(image_path, "rb").read(total)
+    if written != bytes(image[:total]):
+        print(f"{image_path}: the kernel in the image is not the one just built", file=sys.stderr)
+        return 1
     print(f"filesystem: {count} entries at sector {FS_LBA}")
     print(
         f"{image_path}: {len(image)} bytes, entry 0x{entry:04x}, "
