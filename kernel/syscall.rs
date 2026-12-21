@@ -23,6 +23,7 @@ const EBUSY: i64 = -16;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
 const ENOSYS: i64 = -38;
+const EPERM: i64 = -1;
 
 /// The one user this machine has, and its group. Not zero: a program that asks
 /// who it is and is told root will skip the checks it would make for a person.
@@ -123,6 +124,23 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         // it is in the background stops itself before every read, so the answer
         // here decides whether a prompt ever comes back.
         SYS_SETPGID => 0,
+        // A program that finds it is not root drops to its own user, which is
+        // the one it already is. Any other identity is not one this machine
+        // has, and the answer is that it may not.
+        SYS_SETUID | SYS_SETEUID => {
+            if first == USER_ID {
+                0
+            } else {
+                EPERM as u64
+            }
+        }
+        SYS_SETGID | SYS_SETEGID => {
+            if first == GROUP_ID {
+                0
+            } else {
+                EPERM as u64
+            }
+        }
         SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::kernel::process::current(),
         // Signals are not delivered yet; a program that sends one to itself is
         // not stopped by it.
