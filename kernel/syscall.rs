@@ -10,6 +10,11 @@ pub use crate::arch::abi::*;
 pub const SYS_WAIT4: u64 = 61;
 
 const ENOENT: i64 = -2;
+/// access(2) and its two relatives, and the permissions a program can ask about.
+const SYS_ACCESS: u64 = 21;
+const SYS_FACCESSAT: u64 = 269;
+const SYS_FACCESSAT2: u64 = 439;
+const X_OK: u64 = 1;
 const EACCES: i64 = -13;
 const EEXIST: i64 = -17;
 const ENOTEMPTY: i64 = -39;
@@ -155,6 +160,8 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
                 ) as u64
             }
         }
+        SYS_ACCESS => access(first as *const u8, second) as u64,
+        SYS_FACCESSAT | SYS_FACCESSAT2 => access(second as *const u8, third) as u64,
         SYS_MUNMAP => 0,
         SYS_GETCWD => getcwd(first as *mut u8, second as usize),
         SYS_CHDIR => chdir(first as *const u8) as u64,
@@ -600,6 +607,33 @@ fn stat(path: *const u8, length: usize, out: *mut u8, follow: bool) -> i64 {
         put(out, 48, size); // st_size
         put(out, 56, 4096); // st_blksize
         put(out, 64, size.div_ceil(512)); // st_blocks
+    }
+    0
+}
+
+/// Whether a program may use a file, which is what a shell asks before it runs a
+/// name it was given. There is no mode and no owner on this filesystem yet, so
+/// what can be answered is whether the file is there: every file here can be
+/// read and written, and whether a file can be run is the loader's question, not
+/// this one's. A name that runs through something that is not a directory comes
+/// back as not found, which is where this differs from Linux's ENOTDIR.
+fn access(path: *const u8, mode: u64) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = resolve_path(name) else {
+        return ENOENT;
+    };
+    if index == fs::ROOT_INDEX {
+        return 0;
+    }
+    let Some(entry) = fs::get(index) else {
+        return ENOENT;
+    };
+    // Asking whether a directory can be searched is asking that it is a
+    // directory; asking whether a file can be run is asking that it has
+    // something in it to run.
+    if mode & X_OK != 0 && !entry.is_dir() && entry.size == 0 {
+        return EACCES;
     }
     0
 }
