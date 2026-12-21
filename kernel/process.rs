@@ -207,9 +207,10 @@ pub fn stop(context: &Context, status: i64) -> ! {
             let back = entry(other);
             (*back).waiting = false;
             (*back).context.rax = me.pid;
+            (*back).status_at = 0;
             CURRENT = other;
             paging::enter(&parent.space);
-            crate::arch::usermode::resume(&(*back).context)
+            crate::kernel::sched::resume_at(other)
         }
     }
     crate::kernel::sched::block(context)
@@ -487,10 +488,17 @@ pub fn exit(status: i64) -> ! {
             continue;
         }
         unsafe {
-            let at = paging::physical(&parent.space, parent.status_at);
-            core::ptr::write_volatile(at as *mut i32, encode(status));
+            // The parent asked for the status at an address in its own program.
+            // Anything else is a stale record from a wait that has already been
+            // answered, and writing there would put four bytes in the middle of
+            // the parent's memory.
+            if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
+                let at = paging::physical(&parent.space, parent.status_at);
+                core::ptr::write_volatile(at as *mut i32, encode(status));
+            }
             let back = entry(other);
             (*back).waiting = false;
+            (*back).status_at = 0;
             (*back).context.rax = me.pid;
             CURRENT = other;
             paging::enter(&parent.space);

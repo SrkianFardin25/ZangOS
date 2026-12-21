@@ -84,7 +84,10 @@ pub fn enter(space: &Space) {
 
 /// The physical address behind a program address, for the loader.
 pub fn physical(space: &Space, address: u64) -> u64 {
-    space.window + (address - WINDOW)
+    // An address below the program is not the program's memory: saying so with
+    // the base of the window keeps a stale or wrong address from turning into a
+    // write somewhere else in the machine.
+    space.window + address.saturating_sub(WINDOW)
 }
 
 /// Gives a run of frames back, to be handed out again.
