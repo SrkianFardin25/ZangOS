@@ -1120,7 +1120,7 @@ fn close(fd: u64) -> i64 {
             if pipe.readers == 0 && pipe.writers == 0 {
                 pipe.used = false;
             }
-            crate::kernel::process::wake_waiters();
+            crate::kernel::sched::wake_waiters();
         }
         0
     }
@@ -1316,7 +1316,7 @@ fn pipe_read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count
             pipe.tail = (pipe.tail + 1) % PIPE_SIZE;
             copied += 1;
         }
-        crate::kernel::process::wake_waiters();
+        crate::kernel::sched::wake_waiters();
         return copied as i64;
     }
     // Nothing in it and nobody left to write: the end of the data.
@@ -1326,7 +1326,7 @@ fn pipe_read(context: &mut crate::arch::Context, fd: u64, buffer: *mut u8, count
     // Someone is still writing: wait, and start this call again when there is
     // something to read.
     context.rip -= 2;
-    crate::kernel::process::block(context)
+    crate::kernel::sched::block(context)
 }
 
 fn pipe_write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, count: usize) -> i64 {
@@ -1345,11 +1345,11 @@ fn pipe_write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, co
         pipe.head = (pipe.head + 1) % PIPE_SIZE;
         written += 1;
     }
-    crate::kernel::process::wake_waiters();
+    crate::kernel::sched::wake_waiters();
     if written < count {
         // No room: let the reader run, and come back to this call when there is.
         context.rip -= 2;
-        crate::kernel::process::block(context)
+        crate::kernel::sched::block(context)
     }
     written as i64
 }

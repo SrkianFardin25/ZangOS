@@ -31,48 +31,48 @@ const NO_CONTEXT: Context = Context {
 };
 
 #[derive(Clone, Copy)]
-struct Process {
-    used: bool,
-    pid: u64,
-    parent: u64,
-    exited: bool,
+pub(crate) struct Process {
+    pub(crate) used: bool,
+    pub(crate) pid: u64,
+    pub(crate) parent: u64,
+    pub(crate) exited: bool,
     /// A process the terminal stopped. It keeps its memory and its place; it
     /// just does not get the machine until it is continued.
-    stopped: bool,
+    pub(crate) stopped: bool,
     /// The base of this process's thread pointer. It lives in a register of the
     /// machine, not in memory, so it is kept here and put back whenever the
     /// machine is handed to this process - otherwise one program's thread
     /// pointer follows another program into its own code.
-    fs_base: u64,
+    pub(crate) fs_base: u64,
     /// The directory this process is working in, as the id a child entry names
     /// as its parent.
-    cwd: u32,
+    pub(crate) cwd: u32,
     /// Whether the parent has already been told about this stop. A stop is
     /// news once: a parent that asks again hears nothing new, the way it would
     /// from any other system.
-    stop_reported: bool,
-    status: i64,
-    waiting: bool,
-    waiting_on: u64,
-    status_at: u64,
-    space: Space,
-    context: Context,
+    pub(crate) stop_reported: bool,
+    pub(crate) status: i64,
+    pub(crate) waiting: bool,
+    pub(crate) waiting_on: u64,
+    pub(crate) status_at: u64,
+    pub(crate) space: Space,
+    pub(crate) context: Context,
     /// Where this process's heap and mapped memory are up to. They belong to a
     /// process, not to the machine: a program that grows its heap must not move
     /// another program's.
-    heap_top: u64,
-    mmap_top: u64,
+    pub(crate) heap_top: u64,
+    pub(crate) mmap_top: u64,
     /// The handler a program asked to be called for a signal, and the code the
     /// kernel returns through when it does, indexed by signal number.
     /// The files this process has open. A descriptor belongs to the program
     /// that opened it: another program's opens must not appear in it, and a
     /// program that replaces itself must not take the shell's away.
-    fds: [crate::kernel::syscall::OpenFile; crate::kernel::syscall::MAX_FDS],
-    handlers: [u64; 8],
-    restorers: [u64; 8],
+    pub(crate) fds: [crate::kernel::syscall::OpenFile; crate::kernel::syscall::MAX_FDS],
+    pub(crate) handlers: [u64; 8],
+    pub(crate) restorers: [u64; 8],
     /// Where the program was when the handler was called, so it can go back.
-    interrupted: Context,
-    interrupted_at: u64,
+    pub(crate) interrupted: Context,
+    pub(crate) interrupted_at: u64,
 }
 
 const EMPTY: Process = Process {
@@ -99,20 +99,20 @@ const EMPTY: Process = Process {
     interrupted_at: 0,
 };
 
-const MAX: usize = 4;
+pub(crate) const MAX: usize = 4;
 
 static mut TABLE: [Process; MAX] = [EMPTY; MAX];
-static mut CURRENT: usize = 0;
+pub(crate) static mut CURRENT: usize = 0;
 static mut NEXT_PID: u64 = 2;
 
 /// Returns the pid wait4 gives back when there is nothing to wait for.
 pub const NO_CHILD: u64 = u64::MAX;
 
-fn entry(index: usize) -> *mut Process {
+pub(crate) fn entry(index: usize) -> *mut Process {
     unsafe { (core::ptr::addr_of_mut!(TABLE) as *mut Process).add(index) }
 }
 
-fn running() -> usize {
+pub(crate) fn running() -> usize {
     unsafe { CURRENT }
 }
 
@@ -183,7 +183,7 @@ pub fn stop(context: &Context, status: i64) -> ! {
             crate::arch::usermode::resume(&(*back).context)
         }
     }
-    block(context)
+    crate::kernel::sched::block(context)
 }
 
 /// The thread pointer of the running process.
@@ -213,12 +213,6 @@ pub fn set_fs_base(base: u64) {
 
 /// Gives the machine to a process: its own thread pointer first, then its
 /// registers.
-pub fn resume_at(index: usize) -> ! {
-    let process = unsafe { *entry(index) };
-    crate::arch::usermode::set_fs_base(process.fs_base);
-    crate::arch::usermode::resume(&process.context)
-}
-
 /// Continues a stopped process, so it carries on where it was stopped.
 pub fn continue_process(pid: u64) {
     for index in 0..MAX {
@@ -231,42 +225,6 @@ pub fn continue_process(pid: u64) {
                     "CONTINUE: process {} runs again",
                     (*process).pid
                 ));
-            }
-        }
-    }
-}
-
-/// Stops the running process until something wakes it, and gives the machine to
-/// another one. It comes back at the system call it was making, which is how a
-/// program that is waiting for a pipe starts again.
-pub fn block(context: &Context) -> ! {
-    unsafe {
-        let me = entry(running());
-        (*me).waiting = true;
-        (*me).waiting_on = 0;
-        (*me).context = *context;
-    }
-    loop {
-        if let Some(index) = next_runnable(running()) {
-            unsafe {
-                CURRENT = index;
-                let next = *entry(index);
-                paging::enter(&next.space);
-                resume_at(index)
-            }
-        }
-        // Nothing else can run: wait for the clock and look again.
-        crate::arch::interrupts::wait_for_interrupt();
-    }
-}
-
-/// Wakes every process that is waiting for something other than a child.
-pub fn wake_waiters() {
-    for index in 0..MAX {
-        unsafe {
-            let process = entry(index);
-            if (*process).used && (*process).waiting && (*process).waiting_on == 0 {
-                (*process).waiting = false;
             }
         }
     }
@@ -426,7 +384,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
                 (*parent).waiting_on = 0;
                 (*parent).context = *context;
             }
-            block(context)
+            crate::kernel::sched::block(context)
         }
         unsafe {
             let parent = entry(running());
@@ -461,43 +419,11 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         CURRENT = index;
         paging::enter(&child.space);
     }
-    resume_at(index)
+    crate::kernel::sched::resume_at(index)
 }
 
 /// Hands the machine to the next runnable process, if there is one. Called from
 /// the timer, with the registers the program was interrupted at.
-pub fn preempt(context: Context) -> Option<(Space, Context)> {
-    let me = running();
-    unsafe {
-        (*entry(me)).context = context;
-    }
-    let index = next_runnable(me)?;
-    if index == me {
-        return None;
-    }
-    unsafe {
-        CURRENT = index;
-    }
-    let process = unsafe { *entry(index) };
-    // The next process's thread pointer goes with it.
-    crate::arch::usermode::set_fs_base(process.fs_base);
-    Some((process.space, process.context))
-}
-
-/// The next slot after `from` that could run: in use, not ended, not waiting.
-fn next_runnable(from: usize) -> Option<usize> {
-    for step in 1..=MAX {
-        let index = (from + step) % MAX;
-        let process = unsafe { *entry(index) };
-        if process.used && !process.exited && !process.waiting && !process.stopped {
-            return Some(index);
-        }
-    }
-    None
-}
-
-/// Ends the running process. A parent waiting for it gets the machine back
-/// with this process's pid as the result of its wait.
 pub fn exit(status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
@@ -526,7 +452,7 @@ pub fn exit(status: i64) -> ! {
     }
     // Nobody was waiting for this process, but another one may be runnable:
     // give it the machine rather than stopping the whole system.
-    if let Some(index) = next_runnable(index) {
+    if let Some(index) = crate::kernel::sched::next_runnable(index) {
         let next = unsafe { *entry(index) };
         unsafe {
             CURRENT = index;

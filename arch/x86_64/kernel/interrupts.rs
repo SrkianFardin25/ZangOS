@@ -317,7 +317,7 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
             rsp: frame.rsp,
             rflags: frame.rflags,
         };
-        if let Some((space, next)) = crate::kernel::process::preempt(context) {
+        if let Some((space, next)) = crate::kernel::sched::preempt(context) {
             crate::arch::paging::enter(&space);
             crate::arch::usermode::resume(&next);
         }

@@ -5,4 +5,5 @@
 //! program's request is answered.
 
 pub mod process;
+pub mod sched;
 pub mod syscall;
