@@ -85,6 +85,11 @@ pub(crate) struct Process {
     /// Where the program was when the handler was called, so it can go back.
     pub(crate) interrupted: Context,
     pub(crate) interrupted_at: u64,
+    /// Whether that frame is a system call the program had made. The call never
+    /// finished, so the program is owed -EINTR: handed back its own call number
+    /// it would read the number as a result, and a read that took 0 bytes or a
+    /// write that wrote 1 look like success.
+    pub(crate) interrupted_call: bool,
 }
 
 const EMPTY: Process = Process {
@@ -114,6 +119,7 @@ const EMPTY: Process = Process {
     restorers: [0; 8],
     interrupted: NO_CONTEXT,
     interrupted_at: 0,
+    interrupted_call: false,
 };
 
 pub(crate) const MAX: usize = 4;
@@ -330,17 +336,22 @@ pub fn set_interrupted(context: Context) {
         let process = &mut *entry(running());
         process.interrupted = context;
         process.interrupted_at = 1;
+        process.interrupted_call = true;
     }
 }
 
-pub fn interrupted() -> Option<Context> {
+/// Where the program was when a handler was called, and whether the call it was
+/// in the middle of has to be told that it was interrupted.
+pub fn interrupted() -> Option<(Context, bool)> {
     unsafe {
         let process = &mut *entry(running());
         if process.interrupted_at == 0 {
             return None;
         }
         process.interrupted_at = 0;
-        Some(process.interrupted)
+        let call = process.interrupted_call;
+        process.interrupted_call = false;
+        Some((process.interrupted, call))
     }
 }
 

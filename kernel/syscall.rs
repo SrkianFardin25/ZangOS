@@ -31,6 +31,7 @@ const USER_ID: u64 = 1000;
 const GROUP_ID: u64 = 1000;
 const EAGAIN: i64 = -11;
 const EINVAL: i64 = -22;
+const EINTR: i64 = -4;
 const ECHILD: i64 = -10;
 const ENOTTY: i64 = -25;
 const ENOTDIR: i64 = -20;
@@ -1195,9 +1196,17 @@ fn sigprocmask(how: u64, set: *const u8, out: *mut u8) -> i64 {
 /// Returns from a signal handler to where the program was when it was called.
 /// Which frame that is, is the process's; putting it back is the machine's.
 fn return_to_interrupted(context: &mut crate::arch::Context) -> u64 {
-    let Some(interrupted) = crate::kernel::process::interrupted() else {
+    let Some((mut interrupted, call)) = crate::kernel::process::interrupted() else {
         return EINVAL as u64;
     };
+    // The call the handler interrupted never finished, and its frame still holds
+    // the number of the call in the register a result comes back in. Returning
+    // through it would tell the program that call succeeded: read(2) answering 0
+    // is end of file, write(2) answering 1 is one byte written. Neither is true,
+    // so the program is told what did happen - it was interrupted.
+    if call {
+        interrupted.rax = EINTR as u64;
+    }
     crate::arch::return_through(context, &interrupted)
 }
 

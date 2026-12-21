@@ -154,13 +154,24 @@ pub extern "C" fn _start() -> ! {
         syscall4(SYS_RT_SIGPROCMASK, 1, core::ptr::addr_of_mut!(block) as u64, 0, 8);
         write(b"signals: waiting for an interrupt\n");
     }
+    let mut result: i64 = 0;
     loop {
         unsafe {
             if CALLED == 1 {
                 write(b"signals: back in the main program after the handler\n");
+                // The call the handler cut into never finished, and the kernel
+                // has to say so. Handed back its own call number it would read
+                // the number as a result: a read that took no bytes is the end
+                // of the program's input, and a write that wrote one loses the
+                // rest of what it was asked to write.
+                if result != -4 {
+                    write(b"signals: interrupted call did not answer -EINTR\n");
+                    syscall3(SYS_EXIT, 1, 0, 0);
+                }
+                write(b"signals: interrupted call answered -EINTR\n");
                 syscall3(SYS_EXIT, 0, 0, 0);
             }
-            syscall3(
+            result = syscall3(
                 SYS_NANOSLEEP,
                 core::ptr::addr_of!(SLEEP) as u64,
                 0,
