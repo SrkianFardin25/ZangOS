@@ -124,6 +124,12 @@ pub extern "C" fn program_main() -> ! {
 
         // Memory the program does not share with a file: the flags say so, and
         // a call that does not say so is asking for a file's contents.
+        // Who this program is: the machine has one user, and it is not root.
+        let uid = syscall3(102, 0, 0, 0);
+        write(b"probe: uid ");
+        write_number(uid as u64);
+        write(b"\n");
+
         let mapped = syscall6(9, [0, 8192, 3, 0x22, u64::MAX, 0]);
         write(b"probe: mmap ");
         write_number(mapped as u64);
