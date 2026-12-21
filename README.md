@@ -42,11 +42,25 @@ What works today, checked on every push by `./x test`:
   system-call ABI.
 
 What works today, each proved by a boot session: 60 system calls; processes with fork, exec and a
-scheduler; pipes; signals, including Ctrl-C and Ctrl-Z with `fg`; a filesystem that can be written
-(files that grow, directories, `unlink`, `rename`, symlinks); a terminal with job control; and
-busybox, whose applets and `sh` run from the disk. What is not built yet: UEFI boot, dynamic
-binaries (there is no `ld.so`), networking, permissions (a file has no mode and no owner yet), and
-any architecture other than x86-64.
+scheduler; a filesystem that can be written (files that grow, directories, `unlink`, `rename`,
+symlinks); a console that carries out a line editor's escape sequences; and busybox, whose applets
+and `sh` run from the disk.
+
+What is not built yet, and what the tests do not claim:
+
+- **Signals are installed but not delivered.** `sigaction` keeps a handler for the first seven
+  signals and ignores the rest while still reporting success, `rt_sigprocmask` does nothing, and
+  nothing raises a signal. Ctrl-C and Ctrl-Z with `fg` are not there, so a program cannot be
+  interrupted from the keyboard yet.
+- **A pipe can be made, but a pipeline does not carry its output.** The ends a child inherits when
+  it forks are not counted, so a reader decides too early that the writer is gone: `ls /docs | cat`
+  runs both programs and prints nothing.
+- **`mmap` reports success without doing what it was asked.** It takes a length and hands back a
+  bump-allocated address inside a 2 MiB region (0xA00000..0xC00000). The address, the protection,
+  the flags, the descriptor and the offset are ignored, so a program that asks for `MAP_FIXED` or
+  for a file mapping is told it worked when it did not.
+- UEFI boot, dynamic binaries (there is no `ld.so`), networking, permissions (a file has no mode and
+  no owner yet), and any architecture other than x86-64.
 
 ## Verify it yourself
 

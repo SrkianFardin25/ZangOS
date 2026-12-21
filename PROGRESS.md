@@ -3,6 +3,24 @@
 Each entry says what was proven and the command that proves it. Anything not listed here does not
 work yet.
 
+## 2026-12-21 — what does not work, said plainly
+
+A review of the code found three places where the kernel reports success and does not do the work,
+and one test that was too easy to pass. They are listed here before they are fixed, because a claim
+that is not true is worse than a gap that is written down.
+
+- `sigaction` keeps a handler only for the first seven signals (`kernel/process.rs`, the `signal >=
+  8` return) and still answers 0; `rt_sigprocmask` answers 0 and does nothing (`kernel/syscall.rs`);
+  nothing raises a signal. Ctrl-C and Ctrl-Z with `fg` were claimed in the README and are not there.
+- A pipe counts its ends when it is made (`pipe`) and when one is closed (`close`), but not when a
+  child inherits one across `fork`, so the count reaches zero while an end is still open. `ls /docs
+  | cat` runs both programs, prints nothing, and both exit 0.
+- `mmap` uses the length and nothing else: the address, the protection, the flags, the descriptor and
+  the offset are ignored, and the call reports success. The region it hands out is 2 MiB
+  (0xA00000..0xC00000), and memory is never given back.
+- The `interactive` session typed `ls /docs | cat` but only looked for `EXEC: bin/cat`, so the
+  pipeline's output was never checked.
+
 ## 2026-12-21 — M6b, busybox applets run
 
 Three of busybox's own applets run against this kernel: echo, ls and cat.
