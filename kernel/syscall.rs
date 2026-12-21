@@ -976,21 +976,78 @@ fn writev(context: &mut crate::arch::Context, fd: u64, vectors: *const u8, count
 
 /// Copies from one open file to another, which is how `cat` writes what it read.
 fn sendfile(context: &mut crate::arch::Context, out_fd: u64, in_fd: u64, count: usize) -> i64 {
-    let mut buffer = [0u8; 512];
+    // A copy out of something that is not a file on the disk - a pipe, the
+    // keyboard - is not what this call is for, and Linux refuses it. Answering
+    // "copied nothing" instead told busybox's `cat` that it had copied the whole
+    // of a pipe, so `ls | cat` printed nothing at all.
+    let slot = in_fd as usize;
+    if slot >= MAX_FDS {
+        return EBADF;
+    }
+    let table = crate::kernel::process::fds() as *const OpenFile;
+    let source = unsafe { *table.add(slot) };
+    if !source.open {
+        return EBADF;
+    }
+    if source.pipe != usize::MAX || source.file == CONSOLE_FILE {
+        return EINVAL;
+    }
+    let me = crate::kernel::process::running();
     let mut total = 0usize;
-    while total < count {
-        let want = (count - total).min(buffer.len());
-        let got = read_file(in_fd, buffer.as_mut_ptr(), want);
+    loop {
+        // What the last call could not hand on goes first, from where it
+        // stopped. A pipe that is full stops the call, and it starts again
+        // here: the block is neither read a second time nor lost.
+        let (len, off) = pending_state(me);
+        if (off as usize) < (len as usize) {
+            let wrote = write(
+                context,
+                out_fd,
+                unsafe { pending_buffer(me).add(off as usize) },
+                len as usize - off as usize,
+            );
+            if wrote <= 0 {
+                return total as i64 + wrote;
+            }
+            total += wrote as usize;
+            set_pending(me, len, off + wrote as u16);
+            continue;
+        }
+        set_pending(me, 0, 0);
+        if total >= count {
+            break;
+        }
+        let want = (count - total).min(SENDFILE_BLOCK);
+        let got = read_file(in_fd, pending_buffer(me), want);
         if got <= 0 {
             break;
         }
-        let wrote = write(context, out_fd, buffer.as_ptr(), got as usize);
-        if wrote <= 0 {
-            break;
-        }
-        total += wrote as usize;
+        set_pending(me, got as u16, 0);
     }
     total as i64
+}
+
+/// The block a process is in the middle of copying, and how far it has got.
+fn pending_state(me: usize) -> (u16, u16) {
+    unsafe {
+        let process = crate::kernel::process::entry(me);
+        ((*process).pending_len, (*process).pending_off)
+    }
+}
+
+fn set_pending(me: usize, len: u16, off: u16) {
+    unsafe {
+        let process = crate::kernel::process::entry(me);
+        (*process).pending_len = len;
+        (*process).pending_off = off;
+    }
+}
+
+fn pending_buffer(me: usize) -> *mut u8 {
+    unsafe {
+        let process = crate::kernel::process::entry(me);
+        core::ptr::addr_of_mut!((*process).pending) as *mut u8
+    }
 }
 
 const O_CREAT: u64 = 0o100;
@@ -1120,7 +1177,9 @@ fn is_terminal(fd: u64) -> bool {
     }
     let table = crate::kernel::process::fds() as *const OpenFile;
     let entry = unsafe { *table.add(slot) };
-    entry.open && entry.file == CONSOLE_FILE
+    // A pipe end carries the same file number as the terminal, so the pipe has
+    // to be ruled out: a program reading a pipe is not reading the keyboard.
+    entry.open && entry.file == CONSOLE_FILE && entry.pipe == usize::MAX
 }
 
 /// The names a program gives the terminal it is attached to.
@@ -1179,21 +1238,10 @@ fn close(fd: u64) -> i64 {
         if !entry.open {
             return EBADF;
         }
-        entry.open = false;
         // A closed end of a pipe is gone: a reader that was waiting for data
         // learns there is no more, and a writer with nobody to read is told so.
-        if entry.pipe != usize::MAX {
-            let pipe = &mut *pipes().add(entry.pipe);
-            if entry.writing {
-                pipe.writers = pipe.writers.saturating_sub(1);
-            } else {
-                pipe.readers = pipe.readers.saturating_sub(1);
-            }
-            if pipe.readers == 0 && pipe.writers == 0 {
-                pipe.used = false;
-            }
-            crate::kernel::sched::wake_waiters();
-        }
+        pipe_drop(entry);
+        entry.open = false;
         0
     }
 }
@@ -1280,6 +1328,9 @@ fn lseek(fd: u64, offset: i64, whence: u64) -> u64 {
 const PIPE_COUNT: usize = 8;
 const PIPE_SIZE: usize = 4096;
 
+/// The block a copy from a file hands to a pipe at a time.
+pub const SENDFILE_BLOCK: usize = 512;
+
 struct Pipe {
     used: bool,
     buffer: [u8; PIPE_SIZE],
@@ -1302,6 +1353,43 @@ static mut PIPES: [Pipe; PIPE_COUNT] = [FREE_PIPE; PIPE_COUNT];
 
 fn pipes() -> *mut Pipe {
     core::ptr::addr_of_mut!(PIPES) as *mut Pipe
+}
+
+/// One more descriptor holding a pipe end open.
+pub fn pipe_hold(entry: &OpenFile) {
+    if entry.pipe == usize::MAX || !entry.open {
+        return;
+    }
+    unsafe {
+        let pipe = &mut *pipes().add(entry.pipe);
+        if entry.writing {
+            pipe.writers += 1;
+        } else {
+            pipe.readers += 1;
+        }
+    }
+}
+
+/// One fewer descriptor holding a pipe end open. When the last end goes the pipe
+/// is free again, and whoever was waiting on it is woken: a reader that was
+/// waiting learns there is no more to come, and a writer with nobody to read is
+/// told so.
+pub fn pipe_drop(entry: &OpenFile) {
+    if entry.pipe == usize::MAX || !entry.open {
+        return;
+    }
+    unsafe {
+        let pipe = &mut *pipes().add(entry.pipe);
+        if entry.writing {
+            pipe.writers = pipe.writers.saturating_sub(1);
+        } else {
+            pipe.readers = pipe.readers.saturating_sub(1);
+        }
+        if pipe.readers == 0 && pipe.writers == 0 {
+            pipe.used = false;
+        }
+    }
+    crate::kernel::sched::wake_waiters();
 }
 
 /// Makes a pipe and puts the two ends in the program's table: the reader first,
@@ -1419,7 +1507,14 @@ fn pipe_write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, co
     }
     crate::kernel::sched::wake_waiters();
     if written < count {
-        // No room: let the reader run, and come back to this call when there is.
+        if written > 0 {
+            // Part of it went in: answer with that, the way Linux answers for a
+            // pipe. Starting the whole call again would write those bytes a
+            // second time, and the caller cannot see that it happened.
+            return written as i64;
+        }
+        // No room at all: let the reader run, and come back to this call when
+        // there is.
         context.rip -= 2;
         crate::kernel::sched::block(context)
     }
@@ -1474,7 +1569,12 @@ fn dup2(from: u64, to: u64) -> u64 {
             return EBADF as u64;
         }
         let source = *table.add(from);
+        // The descriptor being overwritten stops being an end of whatever it was
+        // an end of, and the copy counts as one more.
+        let replaced = *table.add(to);
+        pipe_drop(&replaced);
         core::ptr::write(table.add(to), source);
+        pipe_hold(&source);
         to as u64
     }
 }

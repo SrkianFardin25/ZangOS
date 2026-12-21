@@ -490,6 +490,26 @@ pub fn get(index: usize) -> Option<&'static File> {
 }
 
 /// Reads a file into a fixed buffer, for the program loader.
+/// Reads part of a file into the caller's own memory, a sector at a time. The
+/// caller keeps its own buffer, so a process that is stopped half way through a
+/// read cannot have its bytes taken by another one.
+pub fn read_at(file: &File, offset: usize, out: &mut [u8]) -> Result<(), &'static str> {
+    let size = file.size as usize;
+    if offset + out.len() > size {
+        return Err("a read past the end of the file");
+    }
+    let mut done = 0;
+    while done < out.len() {
+        let at = offset + done;
+        let sector = disk::read_sector(file.lba + (at / disk::SECTOR_SIZE) as u32)?;
+        let within = at % disk::SECTOR_SIZE;
+        let take = (out.len() - done).min(disk::SECTOR_SIZE - within);
+        out[done..done + take].copy_from_slice(&sector[within..within + take]);
+        done += take;
+    }
+    Ok(())
+}
+
 pub fn read_all(file: &File) -> Result<&'static [u8], &'static str> {
     static mut IMAGE: [u8; MAX_CONTENTS] = [0; MAX_CONTENTS];
     let size = file.size as usize;

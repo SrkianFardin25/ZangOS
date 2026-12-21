@@ -59,6 +59,13 @@ pub(crate) struct Process {
     pub(crate) status_at: u64,
     pub(crate) space: Space,
     pub(crate) context: Context,
+    /// The block a copy from a file is in the middle of handing to a pipe. It
+    /// belongs to the process, not to the call, so a call that is stopped for
+    /// room starts again where it was instead of reading the block a second
+    /// time or losing the part that did not fit.
+    pub(crate) pending: [u8; crate::kernel::syscall::SENDFILE_BLOCK],
+    pub(crate) pending_len: u16,
+    pub(crate) pending_off: u16,
     /// Where this process's heap and mapped memory are up to. They belong to a
     /// process, not to the machine: a program that grows its heap must not move
     /// another program's.
@@ -93,6 +100,9 @@ const EMPTY: Process = Process {
     status_at: 0,
     space: Space { pml4: 0, window: 0 },
     context: NO_CONTEXT,
+    pending: [0; crate::kernel::syscall::SENDFILE_BLOCK],
+    pending_len: 0,
+    pending_off: 0,
     heap_top: crate::kernel::syscall::HEAP_START,
     mmap_top: crate::kernel::syscall::MMAP_START,
     fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
@@ -207,9 +217,10 @@ pub fn stop(context: &Context, status: i64) -> ! {
             let back = entry(other);
             (*back).waiting = false;
             (*back).context.rax = me.pid;
+            (*back).status_at = 0;
             CURRENT = other;
             paging::enter(&parent.space);
-            crate::arch::usermode::resume(&(*back).context)
+            crate::kernel::sched::resume_at(other)
         }
     }
     crate::kernel::sched::block(context)
@@ -348,6 +359,11 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
     }
     let space = paging::create().ok_or(())?;
     copy_window(parent.space.window, space.window);
+    // The child holds the same pipe ends as the parent, so each one is an end
+    // more: a reader must not think the writer is gone while the child has it.
+    for entry in parent.fds.iter() {
+        crate::kernel::syscall::pipe_hold(entry);
+    }
     let mut child_context = *context;
     child_context.rax = 0;
     let pid = unsafe { NEXT_PID };
@@ -464,6 +480,11 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
 pub fn exit(status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
+    // The ends this process held go with it, or a pipe would stay open for ever
+    // and a reader would wait for a writer that is already gone.
+    for entry in me.fds.iter() {
+        crate::kernel::syscall::pipe_drop(entry);
+    }
     unsafe {
         (*entry(index)).exited = true;
         (*entry(index)).status = status;
@@ -477,10 +498,17 @@ pub fn exit(status: i64) -> ! {
             continue;
         }
         unsafe {
-            let at = paging::physical(&parent.space, parent.status_at);
-            core::ptr::write_volatile(at as *mut i32, encode(status));
+            // The parent asked for the status at an address in its own program.
+            // Anything else is a stale record from a wait that has already been
+            // answered, and writing there would put four bytes in the middle of
+            // the parent's memory.
+            if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
+                let at = paging::physical(&parent.space, parent.status_at);
+                core::ptr::write_volatile(at as *mut i32, encode(status));
+            }
             let back = entry(other);
             (*back).waiting = false;
+            (*back).status_at = 0;
             (*back).context.rax = me.pid;
             CURRENT = other;
             paging::enter(&parent.space);
