@@ -74,6 +74,16 @@ struct Pointer {
     base: u64,
 }
 
+/// Gives the TSS the stack the CPU switches to when ring 3 calls in. Every
+/// process has one of its own, so a process that is in the kernel cannot have
+/// its frames written over by another one that comes in after it.
+pub fn set_kernel_stack(top: u64) {
+    unsafe {
+        let tss = &mut *core::ptr::addr_of_mut!(TSS_ENTRY);
+        tss.rsp[0] = top;
+    }
+}
+
 /// Installs the table, points the task register at the TSS, and gives the TSS
 /// the stack the CPU switches to when ring 3 calls in.
 pub fn init(kernel_stack_top: u64) {
