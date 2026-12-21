@@ -223,7 +223,8 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
             Err(()) => EINVAL as u64,
         },
         SYS_RT_SIGACTION => sigaction(first, second as *const u8) as u64,
-        SYS_RT_SIGPROCMASK | SYS_SET_ROBUST_LIST => 0,
+        SYS_RT_SIGPROCMASK => sigprocmask(first, second as *const u8, third as *mut u8) as u64,
+        SYS_SET_ROBUST_LIST => 0,
         SYS_RT_SIGRETURN => return_to_interrupted(context),
         SYS_EXIT_GROUP => {
             crate::lib::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
@@ -1131,7 +1132,35 @@ fn sigaction(signal: u64, action: *const u8) -> i64 {
     }
     let handler = get_word64(action, 0);
     let restorer = get_word64(action, 16);
-    crate::kernel::process::set_handler(signal, handler, restorer);
+    if !crate::kernel::process::set_handler(signal, handler, restorer) {
+        // A signal this kernel cannot hold: saying it was installed would tell
+        // the program its handler is in place when nothing would ever call it.
+        return EINVAL;
+    }
+    0
+}
+
+/// Blocks, unblocks or replaces the set of signals this process has blocked.
+/// The set is kept: a program that blocks a signal means it.
+fn sigprocmask(how: u64, set: *const u8, out: *mut u8) -> i64 {
+    const BLOCK: u64 = 0;
+    const UNBLOCK: u64 = 1;
+    const SETMASK: u64 = 2;
+    let current = crate::kernel::process::sigmask();
+    if !out.is_null() {
+        unsafe { core::ptr::write_volatile(out as *mut u64, current) };
+    }
+    if set.is_null() {
+        return 0;
+    }
+    let wanted = get_word64(set, 0);
+    let mask = match how {
+        BLOCK => current | wanted,
+        UNBLOCK => current & !wanted,
+        SETMASK => wanted,
+        _ => return EINVAL,
+    };
+    crate::kernel::process::set_sigmask(mask);
     0
 }
 
