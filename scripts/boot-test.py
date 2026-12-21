@@ -656,6 +656,26 @@ SESSIONS = [
         ],
     },
     {
+        # A pipeline carries its output: the reader must not decide the writer is
+        # gone while the child that writes still holds its end of the pipe.
+        "name": "pipeline",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "type": [
+            "l", "s", "spc", "slash", "d", "o", "c", "s", "spc", "shift-backslash", "spc",
+            "c", "a", "t", "ret",
+        ],
+        "expect": [
+            "readme.txt",
+        ],
+        "absent": [
+            "not found",
+            "unknown number",
+            "can't open",
+        ],
+    },
+    {
         "name": "sleepy",
         "wait": ["TICKS: 200"],
         "keys": [("t", "ELF: loaded /sleepy")],
