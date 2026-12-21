@@ -976,22 +976,6 @@ fn writev(context: &mut crate::arch::Context, fd: u64, vectors: *const u8, count
 
 /// Copies from one open file to another, which is how `cat` writes what it read.
 fn sendfile(context: &mut crate::arch::Context, out_fd: u64, in_fd: u64, count: usize) -> i64 {
-    // A copy out of something that is not a file on the disk - a pipe, the
-    // keyboard - is not what this call is for, and Linux refuses it. Answering
-    // "copied nothing" instead told busybox's `cat` that it had copied the whole
-    // of a pipe, so `ls | cat` printed nothing at all.
-    let slot = in_fd as usize;
-    if slot >= MAX_FDS {
-        return EBADF;
-    }
-    let table = crate::kernel::process::fds() as *const OpenFile;
-    let source = unsafe { *table.add(slot) };
-    if !source.open {
-        return EBADF;
-    }
-    if source.pipe != usize::MAX || source.file == CONSOLE_FILE {
-        return EINVAL;
-    }
     let mut buffer = [0u8; 512];
     let mut total = 0usize;
     while total < count {
@@ -1136,9 +1120,7 @@ fn is_terminal(fd: u64) -> bool {
     }
     let table = crate::kernel::process::fds() as *const OpenFile;
     let entry = unsafe { *table.add(slot) };
-    // A pipe end carries the same file number as the terminal, so the pipe has
-    // to be ruled out: a program reading a pipe is not reading the keyboard.
-    entry.open && entry.file == CONSOLE_FILE && entry.pipe == usize::MAX
+    entry.open && entry.file == CONSOLE_FILE
 }
 
 /// The names a program gives the terminal it is attached to.
@@ -1197,10 +1179,21 @@ fn close(fd: u64) -> i64 {
         if !entry.open {
             return EBADF;
         }
+        entry.open = false;
         // A closed end of a pipe is gone: a reader that was waiting for data
         // learns there is no more, and a writer with nobody to read is told so.
-        pipe_drop(entry);
-        entry.open = false;
+        if entry.pipe != usize::MAX {
+            let pipe = &mut *pipes().add(entry.pipe);
+            if entry.writing {
+                pipe.writers = pipe.writers.saturating_sub(1);
+            } else {
+                pipe.readers = pipe.readers.saturating_sub(1);
+            }
+            if pipe.readers == 0 && pipe.writers == 0 {
+                pipe.used = false;
+            }
+            crate::kernel::sched::wake_waiters();
+        }
         0
     }
 }
@@ -1309,43 +1302,6 @@ static mut PIPES: [Pipe; PIPE_COUNT] = [FREE_PIPE; PIPE_COUNT];
 
 fn pipes() -> *mut Pipe {
     core::ptr::addr_of_mut!(PIPES) as *mut Pipe
-}
-
-/// One more descriptor holding a pipe end open.
-pub fn pipe_hold(entry: &OpenFile) {
-    if entry.pipe == usize::MAX || !entry.open {
-        return;
-    }
-    unsafe {
-        let pipe = &mut *pipes().add(entry.pipe);
-        if entry.writing {
-            pipe.writers += 1;
-        } else {
-            pipe.readers += 1;
-        }
-    }
-}
-
-/// One fewer descriptor holding a pipe end open. When the last end goes the pipe
-/// is free again, and whoever was waiting on it is woken: a reader that was
-/// waiting learns there is no more to come, and a writer with nobody to read is
-/// told so.
-pub fn pipe_drop(entry: &OpenFile) {
-    if entry.pipe == usize::MAX || !entry.open {
-        return;
-    }
-    unsafe {
-        let pipe = &mut *pipes().add(entry.pipe);
-        if entry.writing {
-            pipe.writers = pipe.writers.saturating_sub(1);
-        } else {
-            pipe.readers = pipe.readers.saturating_sub(1);
-        }
-        if pipe.readers == 0 && pipe.writers == 0 {
-            pipe.used = false;
-        }
-    }
-    crate::kernel::sched::wake_waiters();
 }
 
 /// Makes a pipe and puts the two ends in the program's table: the reader first,
@@ -1518,12 +1474,7 @@ fn dup2(from: u64, to: u64) -> u64 {
             return EBADF as u64;
         }
         let source = *table.add(from);
-        // The descriptor being overwritten stops being an end of whatever it was
-        // an end of, and the copy counts as one more.
-        let replaced = *table.add(to);
-        pipe_drop(&replaced);
         core::ptr::write(table.add(to), source);
-        pipe_hold(&source);
         to as u64
     }
 }

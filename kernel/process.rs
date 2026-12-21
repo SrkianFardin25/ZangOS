@@ -329,11 +329,6 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
     }
     let space = paging::create().ok_or(())?;
     copy_window(parent.space.window, space.window);
-    // The child holds the same pipe ends as the parent, so each one is an end
-    // more: a reader must not think the writer is gone while the child has it.
-    for entry in parent.fds.iter() {
-        crate::kernel::syscall::pipe_hold(entry);
-    }
     let mut child_context = *context;
     child_context.rax = 0;
     let pid = unsafe { NEXT_PID };
@@ -449,11 +444,6 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
 pub fn exit(status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
-    // The ends this process held go with it, or a pipe would stay open for ever
-    // and a reader would wait for a writer that is already gone.
-    for entry in me.fds.iter() {
-        crate::kernel::syscall::pipe_drop(entry);
-    }
     unsafe {
         (*entry(index)).exited = true;
         (*entry(index)).status = status;
@@ -475,10 +465,6 @@ pub fn exit(status: i64) -> ! {
             CURRENT = other;
             paging::enter(&parent.space);
         }
-        // The thread pointer belongs to the process that is about to run, not to
-        // the one that has just ended: a program that reads its own thread-local
-        // memory before its next call would read the ended process's.
-        crate::arch::usermode::set_fs_base(parent.fs_base);
         crate::arch::usermode::resume(&unsafe { (*entry(other)).context })
     }
     // Nobody was waiting for this process, but another one may be runnable:
@@ -489,7 +475,6 @@ pub fn exit(status: i64) -> ! {
             CURRENT = index;
             paging::enter(&next.space);
         }
-        crate::arch::usermode::set_fs_base(next.fs_base);
         crate::arch::usermode::resume(&next.context)
     }
     crate::arch::interrupts::stop()
