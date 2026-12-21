@@ -264,6 +264,7 @@ SESSIONS = [
             "SIGNAL: interrupt, calling the handler in process 1",
             "signals: handler called",
             "signals: back in the main program after the handler",
+            "signals: interrupted call answered -EINTR",
             "SYSCALL: exit(0) from ring 3",
         ],
         "absent": [
