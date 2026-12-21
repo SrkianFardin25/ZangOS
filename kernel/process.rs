@@ -103,6 +103,25 @@ const EMPTY: Process = Process {
 };
 
 pub(crate) const MAX: usize = 4;
+/// How much room a process gets on the kernel side. A system call goes through
+/// the stub, the dispatch and one handler; 16 KiB is far more than any of them
+/// needs and small enough that the table stays small.
+const KERNEL_STACK_BYTES: usize = 16 * 1024;
+
+/// The stack the CPU switches to when ring 3 calls in, one per process slot.
+/// With one stack for the whole machine, a process that blocked in the kernel
+/// had its frames sitting in the memory the next process wrote its own over:
+/// `ls | cat` keeps two processes in the kernel at once, and that is where it
+/// broke.
+static mut KERNEL_STACKS: [[u8; KERNEL_STACK_BYTES]; MAX] = [[0; KERNEL_STACK_BYTES]; MAX];
+
+/// Points the machine's ring-0 stack at this process's own stack.
+pub(crate) fn own_kernel_stack(index: usize) {
+    unsafe {
+        let base = core::ptr::addr_of!(KERNEL_STACKS[index]) as u64;
+        crate::arch::gdt::set_kernel_stack(base + KERNEL_STACK_BYTES as u64);
+    }
+}
 
 static mut TABLE: [Process; MAX] = [EMPTY; MAX];
 static mut CURRENT: usize = 0;
@@ -471,11 +490,10 @@ pub fn exit(status: i64) -> ! {
             entry(index).write(EMPTY);
         }
         crate::arch::paging::destroy(me.space);
-        // The thread pointer belongs to the process that is about to run, not to
-        // the one that has just ended: a program that reads its own thread-local
-        // memory before its next call would read the ended process's.
-        crate::arch::usermode::set_fs_base(parent.fs_base);
-        crate::arch::usermode::resume(&unsafe { (*entry(other)).context })
+        // The thread pointer and the kernel stack belong to the process that is
+        // about to run, not to the one that has just ended: resume_at puts both
+        // back.
+        crate::kernel::sched::resume_at(other)
     }
     // Nobody was waiting for this process, but another one may be runnable:
     // give it the machine rather than stopping the whole system.
@@ -485,7 +503,7 @@ pub fn exit(status: i64) -> ! {
             CURRENT = index;
             paging::enter(&next.space);
         }
-        crate::arch::usermode::resume(&next.context)
+        crate::kernel::sched::resume_at(index)
     }
     crate::arch::interrupts::stop()
 }
