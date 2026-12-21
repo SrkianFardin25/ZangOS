@@ -121,6 +121,7 @@ pub fn read_sector(lba: u32) -> Result<[u8; SECTOR_SIZE], &'static str> {
             Err(reason) => last = reason,
         }
     }
+    crate::lib::print_line(&format_args!("DIAG: read of lba {} failed: {}", lba, last));
     Err(last)
 }
 

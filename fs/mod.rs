@@ -154,7 +154,15 @@ pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
             };
             continue;
         }
-        let mut index = find_in(part, parent)?;
+        let Some(mut index) = find_in(part, parent) else {
+            crate::lib::print_line(&format_args!(
+                "DIAG: no name {} in {} of {} entries",
+                part,
+                parent,
+                unsafe { COUNT }
+            ));
+            return None;
+        };
         // A link is not a place: what it names is.
         let mut hops = 0;
         while let Some(entry) = get(index) {
@@ -162,9 +170,33 @@ pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
                 break;
             }
             hops += 1;
-            let target = read_all(entry).ok()?;
-            let target = core::str::from_utf8(target).ok()?;
-            index = resolve(target)?;
+            let Ok(target) = read_all(entry) else {
+                crate::lib::print_line(&format_args!(
+                    "DIAG: cannot read link {} at lba {} size {}",
+                    entry.name(),
+                    entry.lba,
+                    entry.size
+                ));
+                return None;
+            };
+            let Ok(target) = core::str::from_utf8(target) else {
+                crate::lib::print_line(&format_args!(
+                    "DIAG: link {} at lba {} size {} is not text",
+                    entry.name(),
+                    entry.lba,
+                    entry.size
+                ));
+                return None;
+            };
+            let Some(hop) = resolve(target) else {
+                crate::lib::print_line(&format_args!(
+                    "DIAG: link {} points at {} which is not there",
+                    entry.name(),
+                    target
+                ));
+                return None;
+            };
+            index = hop;
         }
         parent = index as u32;
         found = Some(index);

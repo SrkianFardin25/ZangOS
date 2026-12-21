@@ -228,6 +228,7 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
     }
     let name = core::str::from_utf8(&buffer[..length]).unwrap_or("");
     let full = name;
+    crate::lib::print_line(&format_args!("DIAG: execve asked for {}", full));
     let name = name.strip_prefix('/').unwrap_or(name);
     // The arguments live in the same memory, so they are copied out first too.
     let mut arguments = [[0u8; 64]; 8];
@@ -547,12 +548,19 @@ fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
     let name = unsafe { core::slice::from_raw_parts(path, length.min(64)) };
     let name = core::str::from_utf8(name).unwrap_or("");
     let Some(index) = resolve_path(name) else {
+        crate::lib::print_line(&format_args!("DIAG: stat of {} found nothing", name));
         return ENOENT;
     };
     let root = index == fs::ROOT_INDEX;
     let file = if root { None } else { fs::get(index) };
     if !root && file.is_none() {
         return ENOENT;
+    }
+    if let Some(entry) = file.filter(|entry| entry.is_link()) {
+        crate::lib::print_line(&format_args!(
+            "DIAG: stat {} is link {} at lba {} size {}",
+            name, index, entry.lba, entry.size
+        ));
     }
     let directory = root || file.is_some_and(|file| file.is_dir());
     let size = file.map(|file| file.size as u64).unwrap_or(0);
