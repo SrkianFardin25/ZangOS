@@ -193,6 +193,13 @@ pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
 }
 
+/// The pid of the process that started this one, which is what getppid answers.
+/// Answering a fixed number would tell a program its parent is something it is
+/// not.
+pub fn parent_pid() -> u64 {
+    unsafe { (*entry(running())).parent }
+}
+
 /// Stops a process the terminal asked to stop, and gives the machine away. A
 /// parent waiting for it gets the news, the way it gets an exit.
 pub fn stop(context: &Context, status: i64) -> ! {

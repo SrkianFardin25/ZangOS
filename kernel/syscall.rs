@@ -23,6 +23,12 @@ const EBUSY: i64 = -16;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
 const ENOSYS: i64 = -38;
+const EPERM: i64 = -1;
+
+/// The one user this machine has, and its group. Not zero: a program that asks
+/// who it is and is told root will skip the checks it would make for a person.
+const USER_ID: u64 = 1000;
+const GROUP_ID: u64 = 1000;
 const EAGAIN: i64 = -11;
 const EINVAL: i64 = -22;
 const ECHILD: i64 = -10;
@@ -113,11 +119,28 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_SENDFILE => sendfile(context, first, second, fourth as usize) as u64,
         SYS_WRITEV => writev(context, first, second as *const u8, third as usize) as u64,
         SYS_FCNTL => fcntl(first, second, third) as u64,
-        SYS_GETPPID => 1,
+        SYS_GETPPID => crate::kernel::process::parent_pid(),
         // One process group, the one this process is in. A shell that believes
         // it is in the background stops itself before every read, so the answer
         // here decides whether a prompt ever comes back.
         SYS_SETPGID => 0,
+        // A program that finds it is not root drops to its own user, which is
+        // the one it already is. Any other identity is not one this machine
+        // has, and the answer is that it may not.
+        SYS_SETUID | SYS_SETEUID => {
+            if first == USER_ID {
+                0
+            } else {
+                EPERM as u64
+            }
+        }
+        SYS_SETGID | SYS_SETEGID => {
+            if first == GROUP_ID {
+                0
+            } else {
+                EPERM as u64
+            }
+        }
         SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::kernel::process::current(),
         // Signals are not delivered yet; a program that sends one to itself is
         // not stopped by it.
@@ -216,7 +239,10 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_DUP2 => dup2(first, second),
         SYS_UNAME => uname(first as *mut u8),
         SYS_IOCTL => ioctl(first, second, third as *mut u8) as u64,
-        SYS_GETUID | SYS_GETGID | SYS_GETEUID | SYS_GETEGID => 0,
+        // There is one user on this machine, and it is not the root user:
+        // answering zero told every program it could do anything.
+        SYS_GETUID | SYS_GETEUID => USER_ID,
+        SYS_GETGID | SYS_GETEGID => GROUP_ID,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::kernel::process::current(),
         // arch_prctl is x86_64's own call; what it does to the machine is the
         // arch layer's, and a code it does not know is EINVAL.

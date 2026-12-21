@@ -61,6 +61,7 @@ SESSIONS = [
             "probe: heap now at 8392704",
             "probe: fstat 0 size 59 mode 33188",
             "probe: mmap 10485760",
+            "probe: uid 1000",
             "probe: uname 0 Linux",
             "probe: tid 1",
             "probe: pid 1",
@@ -456,7 +457,7 @@ SESSIONS = [
             "c", "d", "spc", "slash", "w", "o", "r", "k", "ret",
         ],
         "expect": [
-            "/work #",
+            "/work $",
             "note.txt",
             "Directory not empty",
             "can't open 'note.txt'",
