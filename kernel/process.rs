@@ -422,9 +422,6 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         }
         return child.pid;
     }
-    if no_hang {
-        return 0;
-    }
     if child.exited {
         unsafe {
             let parent = entry(running());
@@ -436,6 +433,10 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
             crate::arch::paging::destroy(child.space);
         }
         return child.pid;
+    }
+    // Asked not to wait, and the child has not ended: there is no news yet.
+    if no_hang {
+        return 0;
     }
     if child.sleeping_until != 0 {
         // The child is asleep, so it cannot be given the machine now: the
@@ -483,7 +484,15 @@ pub fn exit(status: i64) -> ! {
             (*back).context.rax = me.pid;
             CURRENT = other;
             paging::enter(&parent.space);
+            // This process has been waited for: its slot is free and its
+            // memory goes back, or a shell that runs a thousand commands would
+            // keep a thousand windows and run the machine out of frames.
+            entry(index).write(EMPTY);
         }
+        crate::arch::paging::destroy(me.space);
+        // The thread pointer and the kernel stack belong to the process that is
+        // about to run, not to the one that has just ended: resume_at puts both
+        // back.
         crate::kernel::sched::resume_at(other)
     }
     // Nobody was waiting for this process, but another one may be runnable:
