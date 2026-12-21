@@ -40,6 +40,8 @@ pub const SYS_CHDIR: u64 = 80;
 pub const SYS_MKDIR: u64 = 83;
 pub const SYS_RMDIR: u64 = 84;
 pub const SYS_UNLINK: u64 = 87;
+pub const SYS_SYMLINK: u64 = 88;
+pub const SYS_READLINK: u64 = 89;
 pub const SYS_RENAME: u64 = 82;
 pub const SYS_RENAMEAT: u64 = 264;
 pub const SYS_RENAMEAT2: u64 = 316;
@@ -207,6 +209,8 @@ pub fn dispatch(number: u64, context: &mut crate::process::Context) -> u64 {
         }
         SYS_MKDIRAT => make_directory(second as *const u8) as u64,
         SYS_UNLINKAT => remove_entry(second as *const u8) as u64,
+        SYS_SYMLINK => make_symlink(first as *const u8, second as *const u8) as u64,
+        SYS_READLINK => read_link(first as *const u8, second as *mut u8, third as usize) as u64,
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
         SYS_GETDENTS64 => getdents64(first, second as *mut u8, third as usize) as u64,
@@ -713,6 +717,61 @@ fn make_directory(path: *const u8) -> i64 {
 }
 
 /// Removes a file or an empty directory.
+/// The entry a path names, without following a link at the end of it.
+fn entry_at(path: &str) -> Option<usize> {
+    let (where_, leaf) = split_path(path);
+    let parent = resolve_path(where_)?;
+    let parent = if parent == fs::ROOT_INDEX {
+        fs::ROOT_ID
+    } else {
+        parent as u32
+    };
+    fs::find_in(leaf, parent)
+}
+
+fn make_symlink(target: *const u8, path: *const u8) -> i64 {
+    let target = c_string(target).0;
+    let target = core::str::from_utf8(target).unwrap_or("");
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let (where_, leaf) = split_path(name);
+    let Some(parent) = resolve_path(where_) else {
+        return ENOENT;
+    };
+    let parent = if parent == fs::ROOT_INDEX {
+        fs::ROOT_ID
+    } else {
+        parent as u32
+    };
+    match fs::symlink(target, leaf, parent) {
+        Ok(_) => 0,
+        Err("the name is taken") => EEXIST,
+        Err(_) => EACCES,
+    }
+}
+
+fn read_link(path: *const u8, buffer: *mut u8, size: usize) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = entry_at(name) else {
+        return ENOENT;
+    };
+    let Some(file) = fs::get(index) else {
+        return ENOENT;
+    };
+    if !file.is_link() {
+        return EINVAL;
+    }
+    let Ok(target) = fs::read_all(file) else {
+        return ENOENT;
+    };
+    let take = target.len().min(size);
+    unsafe {
+        core::ptr::copy_nonoverlapping(target.as_ptr(), buffer, take);
+    }
+    take as i64
+}
+
 fn rename_path(old: *const u8, new: *const u8) -> i64 {
     let old = c_string(old).0;
     let old = core::str::from_utf8(old).unwrap_or("");

@@ -178,7 +178,7 @@ pub fn resolve_in(path: &str, start: u32) -> Option<usize> {
 }
 
 /// Finds a name in one directory.
-fn find_in(name: &str, parent: u32) -> Option<usize> {
+pub fn find_in(name: &str, parent: u32) -> Option<usize> {
     for index in 0..unsafe { COUNT } {
         let file = get(index)?;
         if file.parent == parent && file.name() == name {
@@ -414,6 +414,16 @@ pub fn rename(index: usize, name: &str, parent: u32) -> Result<(), &'static str>
         (*entry).parent = parent;
     }
     save_directory()
+}
+
+/// Makes a link: an entry whose contents are the path it stands for.
+pub fn symlink(target: &str, name: &str, parent: u32) -> Result<usize, &'static str> {
+    if target.is_empty() || target.len() >= disk::SECTOR_SIZE {
+        return Err("the target does not fit");
+    }
+    let index = create(name, parent, KIND_SYMLINK)?;
+    write(index, 0, target.as_bytes())?;
+    Ok(index)
 }
 
 /// Empties a file, for a program that opens it to write it again.

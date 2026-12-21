@@ -22,7 +22,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 29 entries on the disk",
+    "FS: 30 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -426,7 +426,7 @@ SESSIONS = [
                 "FS: kept.txt 5 bytes: kept",
             ],
             "absent": [
-                "FS: 29 entries",
+                "FS: 30 entries",
             ],
         },
     },
@@ -544,6 +544,34 @@ SESSIONS = [
             "not found",
             "can't create",
             "Permission denied",
+        ],
+    },
+    {
+        # A link made at the prompt: reading through it reads the file it
+        # names, and a link to nothing says the file is not there.
+        "name": "symlink",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type": [
+            "l", "n", "spc", "minus", "s", "spc", "slash", "m", "o", "t", "d",
+            "dot", "t", "x", "t", "spc", "slash", "l", "i", "n", "k", "dot",
+            "t", "x", "t", "ret",
+            "w", "c", "spc", "minus", "c", "spc", "slash", "l", "i", "n",
+            "k", "dot", "t", "x", "t", "ret",
+            "l", "n", "spc", "minus", "s", "spc", "slash", "n", "o", "w",
+            "h", "e", "r", "e", "dot", "t", "x", "t", "spc", "slash", "d",
+            "e", "a", "d", "dot", "t", "x", "t", "ret",
+            "c", "a", "t", "spc", "slash", "d", "e", "a", "d", "dot", "t",
+            "x", "t", "ret",
+        ],
+        "expect": [
+            "59 /link.txt",
+            "can't open '/dead.txt'",
+        ],
+        "absent": [
+            "not found",
+            "Permission denied",
+            "File exists",
         ],
     },
     {

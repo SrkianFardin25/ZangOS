@@ -52,6 +52,7 @@ DIRECTORIES = [
             ("rm", b"/busybox", KIND_SYMLINK),
             ("mv", b"/busybox", KIND_SYMLINK),
             ("wc", b"/busybox", KIND_SYMLINK),
+            ("ln", b"/busybox", KIND_SYMLINK),
         ],
     ),
 ]
