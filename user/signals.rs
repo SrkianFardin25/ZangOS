@@ -10,6 +10,7 @@ use core::arch::asm;
 const SIGINT: u64 = 2;
 const SYS_WRITE: u64 = 1;
 const SYS_RT_SIGACTION: u64 = 13;
+const SYS_RT_SIGPROCMASK: u64 = 14;
 const SYS_NANOSLEEP: u64 = 35;
 const SYS_EXIT: u64 = 60;
 
@@ -122,6 +123,35 @@ pub extern "C" fn _start() -> ! {
             write(b"signals: rt_sigaction failed\n");
             syscall3(SYS_EXIT, 1, 0, 0);
         }
+        // A signal this kernel cannot hold has to be refused. A program that is
+        // told its handler is installed, and then never called, is worse off
+        // than one that is told the truth.
+        let refused = syscall4(
+            SYS_RT_SIGACTION,
+            20,
+            core::ptr::addr_of!(ACTION) as u64,
+            0,
+            8,
+        );
+        if refused != -22 {
+            write(b"signals: high signal accepted\n");
+            syscall3(SYS_EXIT, 1, 0, 0);
+        }
+        write(b"signals: high signal refused\n");
+        // Blocking a signal has to stick: the kernel keeps the set the program
+        // gives it, so asking for it back answers the same thing.
+        let wanted: u64 = 1 << (SIGINT - 1);
+        let mut now: u64 = 0;
+        let mut block: u64 = wanted;
+        syscall4(SYS_RT_SIGPROCMASK, 0, core::ptr::addr_of_mut!(block) as u64, core::ptr::addr_of_mut!(now) as u64, 8);
+        let mut back: u64 = 0;
+        syscall4(SYS_RT_SIGPROCMASK, 0, 0, core::ptr::addr_of_mut!(back) as u64, 8);
+        if back & wanted == 0 {
+            write(b"signals: mask not kept\n");
+            syscall3(SYS_EXIT, 1, 0, 0);
+        }
+        write(b"signals: mask kept\n");
+        syscall4(SYS_RT_SIGPROCMASK, 1, core::ptr::addr_of_mut!(block) as u64, 0, 8);
         write(b"signals: waiting for an interrupt\n");
     }
     loop {
