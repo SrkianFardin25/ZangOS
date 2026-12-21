@@ -10,6 +10,7 @@ pub use crate::arch::abi::*;
 pub const SYS_WAIT4: u64 = 61;
 
 const ENOENT: i64 = -2;
+const ENAMETOOLONG: i64 = -36;
 /// access(2) and its two relatives, and the permissions a program can ask about.
 const SYS_ACCESS: u64 = 21;
 const SYS_FACCESSAT: u64 = 269;
@@ -620,9 +621,46 @@ fn stat(path: *const u8, length: usize, out: *mut u8, follow: bool) -> i64 {
 fn access(path: *const u8, mode: u64) -> i64 {
     let name = c_string(path).0;
     let name = core::str::from_utf8(name).unwrap_or("");
-    let Some(index) = resolve_path(name) else {
-        return ENOENT;
-    };
+    // One part at a time, so a name whose way is blocked by a file answers
+    // ENOTDIR and a name that is simply not there answers ENOENT, which is what
+    // Linux tells apart.
+    let mut prefix = [0u8; 128];
+    let mut used = 0;
+    if name.starts_with('/') {
+        prefix[0] = b'/';
+        used = 1;
+    }
+    let total = name
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .count();
+    let mut seen = 0;
+    let mut index = fs::ROOT_INDEX;
+    for part in name.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        seen += 1;
+        let last = seen == total;
+        if used > 0 && prefix[used - 1] != b'/' {
+            prefix[used] = b'/';
+            used += 1;
+        }
+        let bytes = part.as_bytes();
+        if used + bytes.len() >= prefix.len() {
+            return ENAMETOOLONG;
+        }
+        prefix[used..used + bytes.len()].copy_from_slice(bytes);
+        used += bytes.len();
+        let text = core::str::from_utf8(&prefix[..used]).unwrap_or("");
+        let Some(found) = resolve_path(text) else {
+            return ENOENT;
+        };
+        index = found;
+        if !last && index != fs::ROOT_INDEX && !fs::get(index).is_some_and(|entry| entry.is_dir()) {
+            return ENOTDIR;
+        }
+    }
     if index == fs::ROOT_INDEX {
         return 0;
     }

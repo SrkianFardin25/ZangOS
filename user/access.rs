@@ -62,6 +62,10 @@ pub extern "C" fn _start() -> ! {
         show(b"/nope.txt\0", 0, -2);
         show(b"/docs/readme.txt\0", 4 | 2, 0);
         show(b"/docs\0", 1, 0);
+        // A name whose way is blocked by a file is not the same answer as a name
+        // that is not there: Linux calls the first one ENOTDIR.
+        show(b"/motd.txt/child\0", 0, -20);
+        show(b"/nope/child\0", 0, -2);
         write(b"access: done\n");
         syscall2(60, 0, 0);
     }
