@@ -32,6 +32,7 @@ pub fn next_runnable(from: usize) -> Option<usize> {
 /// registers.
 pub fn resume_at(index: usize) -> ! {
     let process = unsafe { *entry(index) };
+    process::own_kernel_stack(index);
     crate::arch::usermode::set_fs_base(process.fs_base);
     crate::arch::usermode::resume(&process.context)
 }

@@ -103,6 +103,25 @@ const EMPTY: Process = Process {
 };
 
 pub(crate) const MAX: usize = 4;
+/// How much room a process gets on the kernel side. A system call goes through
+/// the stub, the dispatch and one handler; 16 KiB is far more than any of them
+/// needs and small enough that the table stays small.
+const KERNEL_STACK_BYTES: usize = 16 * 1024;
+
+/// The stack the CPU switches to when ring 3 calls in, one per process slot.
+/// With one stack for the whole machine, a process that blocked in the kernel
+/// had its frames sitting in the memory the next process wrote its own over:
+/// `ls | cat` keeps two processes in the kernel at once, and that is where it
+/// broke.
+static mut KERNEL_STACKS: [[u8; KERNEL_STACK_BYTES]; MAX] = [[0; KERNEL_STACK_BYTES]; MAX];
+
+/// Points the machine's ring-0 stack at this process's own stack.
+pub(crate) fn own_kernel_stack(index: usize) {
+    unsafe {
+        let base = core::ptr::addr_of!(KERNEL_STACKS[index]) as u64;
+        crate::arch::gdt::set_kernel_stack(base + KERNEL_STACK_BYTES as u64);
+    }
+}
 
 static mut TABLE: [Process; MAX] = [EMPTY; MAX];
 static mut CURRENT: usize = 0;
@@ -403,9 +422,6 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         }
         return child.pid;
     }
-    if no_hang {
-        return 0;
-    }
     if child.exited {
         unsafe {
             let parent = entry(running());
@@ -417,6 +433,10 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
             crate::arch::paging::destroy(child.space);
         }
         return child.pid;
+    }
+    // Asked not to wait, and the child has not ended: there is no news yet.
+    if no_hang {
+        return 0;
     }
     if child.sleeping_until != 0 {
         // The child is asleep, so it cannot be given the machine now: the
@@ -464,8 +484,16 @@ pub fn exit(status: i64) -> ! {
             (*back).context.rax = me.pid;
             CURRENT = other;
             paging::enter(&parent.space);
+            // This process has been waited for: its slot is free and its
+            // memory goes back, or a shell that runs a thousand commands would
+            // keep a thousand windows and run the machine out of frames.
+            entry(index).write(EMPTY);
         }
-        crate::arch::usermode::resume(&unsafe { (*entry(other)).context })
+        crate::arch::paging::destroy(me.space);
+        // The thread pointer and the kernel stack belong to the process that is
+        // about to run, not to the one that has just ended: resume_at puts both
+        // back.
+        crate::kernel::sched::resume_at(other)
     }
     // Nobody was waiting for this process, but another one may be runnable:
     // give it the machine rather than stopping the whole system.
@@ -475,7 +503,7 @@ pub fn exit(status: i64) -> ! {
             CURRENT = index;
             paging::enter(&next.space);
         }
-        crate::arch::usermode::resume(&next.context)
+        crate::kernel::sched::resume_at(index)
     }
     crate::arch::interrupts::stop()
 }
