@@ -41,6 +41,13 @@ pub const SYS_MKDIR: u64 = 83;
 pub const SYS_RMDIR: u64 = 84;
 pub const SYS_UNLINK: u64 = 87;
 pub const SYS_SYMLINK: u64 = 88;
+pub const SYS_CHMOD: u64 = 90;
+pub const SYS_FCHMOD: u64 = 91;
+pub const SYS_CHOWN: u64 = 92;
+pub const SYS_FCHOWN: u64 = 93;
+pub const SYS_LCHOWN: u64 = 94;
+pub const SYS_FCHOWNAT: u64 = 260;
+pub const SYS_FCHMODAT: u64 = 268;
 pub const SYS_READLINK: u64 = 89;
 pub const SYS_RENAME: u64 = 82;
 pub const SYS_RENAMEAT: u64 = 264;
@@ -210,6 +217,14 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_MKDIRAT => make_directory(second as *const u8) as u64,
         SYS_UNLINKAT => remove_entry(second as *const u8) as u64,
         SYS_SYMLINK => make_symlink(first as *const u8, second as *const u8) as u64,
+        SYS_CHMOD | SYS_LCHOWN => {
+            change_owner(first as *const u8, second, number == SYS_LCHOWN) as u64
+        }
+        SYS_CHOWN => change_owner(first as *const u8, second, false) as u64,
+        SYS_FCHMOD => change_owner_of(first, second, false) as u64,
+        SYS_FCHOWN => change_owner_of(first, second, true) as u64,
+        SYS_FCHMODAT => change_owner(second as *const u8, third, false) as u64,
+        SYS_FCHOWNAT => change_owner(second as *const u8, third, true) as u64,
         SYS_READLINK => read_link(first as *const u8, second as *mut u8, third as usize) as u64,
         SYS_GETTIMEOFDAY => gettimeofday(first as *mut u8),
         SYS_CLOCK_GETTIME => clock_gettime(second as *mut u8),
@@ -298,6 +313,12 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         list[slot] = core::str::from_utf8(argument).unwrap_or("");
     }
     let args: &[&str] = &list[..count.max(1)];
+    // A program that is not marked executable is not run, the way any other
+    // system refuses it.
+    if fs::get(index).is_some_and(|file| !file.is_dir() && file.mode & 0o111 == 0) {
+        crate::print_line(&format_args!("EXEC: {} is not executable", full));
+        return EACCES as u64;
+    }
     match crate::elf::load(index, &crate::process::space()) {
         Ok(loaded) => {
             reset();
@@ -598,8 +619,7 @@ fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
 const STAT_SIZE: usize = 144;
 const S_IFDIR: u32 = 0o040000;
 const S_IFREG: u32 = 0o100000;
-const MODE_FILE: u32 = S_IFREG | 0o644;
-const MODE_DIRECTORY: u32 = S_IFDIR | 0o755;
+const S_IFLNK: u32 = 0o120000;
 
 /// Fills in the description of a file that a program asks for by path.
 fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
@@ -622,11 +642,17 @@ fn stat(path: *const u8, length: usize, out: *mut u8) -> i64 {
         }
         put(out, 8, index as u64 + 1); // st_ino
         put(out, 16, 1); // st_nlink
-        put(
-            out,
-            24,
-            if directory { MODE_DIRECTORY } else { MODE_FILE } as u64,
-        ); // st_mode
+                         // The mode a program set is what it reads back, with the kind of file
+                         // in the top bits the way Unix does it.
+        let bits = file.map(|file| file.mode).unwrap_or(0o755);
+        let kind = if directory {
+            S_IFDIR
+        } else if file.is_some_and(|file| file.is_link()) {
+            S_IFLNK
+        } else {
+            S_IFREG
+        };
+        put(out, 24, (kind | bits) as u64); // st_mode
         put(out, 48, size); // st_size
         put(out, 56, 4096); // st_blksize
         put(out, 64, size.div_ceil(512)); // st_blocks
@@ -727,6 +753,49 @@ fn entry_at(path: &str) -> Option<usize> {
         parent as u32
     };
     fs::find_in(leaf, parent)
+}
+
+/// chmod and chown by path: the second argument is the mode or the owner.
+fn change_owner(path: *const u8, value: u64, owner: bool) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = resolve_path(name) else {
+        return ENOENT;
+    };
+    if index == fs::ROOT_INDEX {
+        return EBUSY;
+    }
+    let done = if owner {
+        fs::chown(index, value as u32)
+    } else {
+        fs::chmod(index, value as u32)
+    };
+    match done {
+        Ok(()) => 0,
+        Err(_) => ENOENT,
+    }
+}
+
+/// chmod and chown on an open file, which is what `fchmod` and `fchown` are.
+fn change_owner_of(fd: u64, value: u64, owner: bool) -> i64 {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return EBADF;
+    }
+    let table = crate::process::fds() as *const OpenFile;
+    let entry = unsafe { *table.add(slot) };
+    if !entry.open {
+        return EBADF;
+    }
+    let done = if owner {
+        fs::chown(entry.file, value as u32)
+    } else {
+        fs::chmod(entry.file, value as u32)
+    };
+    match done {
+        Ok(()) => 0,
+        Err(_) => EBADF,
+    }
 }
 
 fn make_symlink(target: *const u8, path: *const u8) -> i64 {
@@ -980,6 +1049,8 @@ fn sendfile(context: &mut crate::arch::Context, out_fd: u64, in_fd: u64, count: 
     total as i64
 }
 
+const O_WRONLY: u64 = 1;
+const O_RDWR: u64 = 2;
 const O_CREAT: u64 = 0o100;
 const O_TRUNC: u64 = 0o1000;
 
@@ -996,6 +1067,10 @@ fn open(path: *const u8, flags: u64) -> i64 {
     } else {
         match resolve_path(name) {
             Some(index) => {
+                let writing = flags & (O_WRONLY | O_RDWR) != 0;
+                if !allowed(index, writing) {
+                    return EACCES;
+                }
                 // Opening a file to write it again starts it empty.
                 if flags & O_TRUNC != 0 && fs::truncate(index).is_err() {
                     return EINVAL;
@@ -1094,6 +1169,18 @@ fn is_open(fd: u64) -> bool {
     }
     let table = crate::process::fds() as *const OpenFile;
     unsafe { (*table.add(slot)).open }
+}
+
+/// Whether the running program may do this with a file. Everything on this
+/// disk is owned by root and every program runs as root, so the owner's bits
+/// are the ones that apply; a file whose owner bits say no is refused even to
+/// root, which is what makes the mode mean something here.
+fn allowed(index: usize, writing: bool) -> bool {
+    let Some(file) = fs::get(index) else {
+        return false;
+    };
+    let bit = if writing { 0o2 } else { 0o4 };
+    file.mode & bit != 0
 }
 
 /// Whether a descriptor is the terminal rather than a file on the disk.
@@ -1217,7 +1304,7 @@ fn fstat(fd: u64, buffer: *mut u8) -> i64 {
         let size = file.size as u64;
         put(stat, 8, entry.file as u64); // st_ino
         put(stat, 16, 1); // st_nlink
-        put(stat, 24, 0o100644); // st_mode: a regular file, readable
+        put(stat, 24, (S_IFREG | file.mode) as u64); // st_mode
         put(stat, 48, size); // st_size
         put(stat, 56, disk::SECTOR_SIZE as u64); // st_blksize
         put(stat, 64, size.div_ceil(disk::SECTOR_SIZE as u64)); // st_blocks
