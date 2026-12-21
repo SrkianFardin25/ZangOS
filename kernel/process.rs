@@ -59,6 +59,13 @@ pub(crate) struct Process {
     pub(crate) status_at: u64,
     pub(crate) space: Space,
     pub(crate) context: Context,
+    /// The block a copy from a file is in the middle of handing to a pipe. It
+    /// belongs to the process, not to the call, so a call that is stopped for
+    /// room starts again where it was instead of reading the block a second
+    /// time or losing the part that did not fit.
+    pub(crate) pending: [u8; crate::kernel::syscall::SENDFILE_BLOCK],
+    pub(crate) pending_len: u16,
+    pub(crate) pending_off: u16,
     /// Where this process's heap and mapped memory are up to. They belong to a
     /// process, not to the machine: a program that grows its heap must not move
     /// another program's.
@@ -93,6 +100,9 @@ const EMPTY: Process = Process {
     status_at: 0,
     space: Space { pml4: 0, window: 0 },
     context: NO_CONTEXT,
+    pending: [0; crate::kernel::syscall::SENDFILE_BLOCK],
+    pending_len: 0,
+    pending_off: 0,
     heap_top: crate::kernel::syscall::HEAP_START,
     mmap_top: crate::kernel::syscall::MMAP_START,
     fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],

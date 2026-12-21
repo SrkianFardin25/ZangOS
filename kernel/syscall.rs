@@ -992,21 +992,62 @@ fn sendfile(context: &mut crate::arch::Context, out_fd: u64, in_fd: u64, count: 
     if source.pipe != usize::MAX || source.file == CONSOLE_FILE {
         return EINVAL;
     }
-    let mut buffer = [0u8; 512];
+    let me = crate::kernel::process::running();
     let mut total = 0usize;
-    while total < count {
-        let want = (count - total).min(buffer.len());
-        let got = read_file(in_fd, buffer.as_mut_ptr(), want);
+    loop {
+        // What the last call could not hand on goes first, from where it
+        // stopped. A pipe that is full stops the call, and it starts again
+        // here: the block is neither read a second time nor lost.
+        let (len, off) = pending_state(me);
+        if (off as usize) < (len as usize) {
+            let wrote = write(
+                context,
+                out_fd,
+                unsafe { pending_buffer(me).add(off as usize) },
+                len as usize - off as usize,
+            );
+            if wrote <= 0 {
+                return total as i64 + wrote;
+            }
+            total += wrote as usize;
+            set_pending(me, len, off + wrote as u16);
+            continue;
+        }
+        set_pending(me, 0, 0);
+        if total >= count {
+            break;
+        }
+        let want = (count - total).min(SENDFILE_BLOCK);
+        let got = read_file(in_fd, pending_buffer(me), want);
         if got <= 0 {
             break;
         }
-        let wrote = write(context, out_fd, buffer.as_ptr(), got as usize);
-        if wrote <= 0 {
-            break;
-        }
-        total += wrote as usize;
+        set_pending(me, got as u16, 0);
     }
     total as i64
+}
+
+/// The block a process is in the middle of copying, and how far it has got.
+fn pending_state(me: usize) -> (u16, u16) {
+    unsafe {
+        let process = crate::kernel::process::entry(me);
+        ((*process).pending_len, (*process).pending_off)
+    }
+}
+
+fn set_pending(me: usize, len: u16, off: u16) {
+    unsafe {
+        let process = crate::kernel::process::entry(me);
+        (*process).pending_len = len;
+        (*process).pending_off = off;
+    }
+}
+
+fn pending_buffer(me: usize) -> *mut u8 {
+    unsafe {
+        let process = crate::kernel::process::entry(me);
+        core::ptr::addr_of_mut!((*process).pending) as *mut u8
+    }
 }
 
 const O_CREAT: u64 = 0o100;
@@ -1287,6 +1328,9 @@ fn lseek(fd: u64, offset: i64, whence: u64) -> u64 {
 const PIPE_COUNT: usize = 8;
 const PIPE_SIZE: usize = 4096;
 
+/// The block a copy from a file hands to a pipe at a time.
+pub const SENDFILE_BLOCK: usize = 512;
+
 struct Pipe {
     used: bool,
     buffer: [u8; PIPE_SIZE],
@@ -1463,7 +1507,14 @@ fn pipe_write(context: &mut crate::arch::Context, fd: u64, buffer: *const u8, co
     }
     crate::kernel::sched::wake_waiters();
     if written < count {
-        // No room: let the reader run, and come back to this call when there is.
+        if written > 0 {
+            // Part of it went in: answer with that, the way Linux answers for a
+            // pipe. Starting the whole call again would write those bytes a
+            // second time, and the caller cannot see that it happened.
+            return written as i64;
+        }
+        // No room at all: let the reader run, and come back to this call when
+        // there is.
         context.rip -= 2;
         crate::kernel::sched::block(context)
     }
