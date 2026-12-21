@@ -14,6 +14,25 @@ static mut UTS: [u8; 390] = [0; 390];
 const PATH: &[u8] = b"/motd.txt\0";
 
 #[inline(always)]
+unsafe fn syscall6(number: u64, args: [u64; 6]) -> i64 {
+    let result: i64;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") number as i64 => result,
+            in("rdi") args[0],
+            in("rsi") args[1],
+            in("rdx") args[2],
+            in("r10") args[3],
+            in("r8") args[4],
+            in("r9") args[5],
+            lateout("rcx") _,
+            lateout("r11") _,
+        );
+    }
+    result
+}
+
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -103,7 +122,9 @@ pub extern "C" fn program_main() -> ! {
         write_number(mode);
         write(b"\n");
 
-        let mapped = syscall3(9, 0, 8192, 3);
+        // Memory the program does not share with a file: the flags say so, and
+        // a call that does not say so is asking for a file's contents.
+        let mapped = syscall6(9, [0, 8192, 3, 0x22, u64::MAX, 0]);
         write(b"probe: mmap ");
         write_number(mapped as u64);
         write(b"\n");

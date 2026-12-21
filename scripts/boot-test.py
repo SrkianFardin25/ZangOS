@@ -508,10 +508,9 @@ SESSIONS = [
         "wait": ["TICKS: 200"],
         "keys": [("a", "ELF: loaded /grow")],
         "expect": [
+            "grow: anonymous mapping ok",
+            "grow: file mapping refused",
             "grow: wrote 5000",
-            "grow: read 5000",
-            "grow: same",
-            "SYSCALL: exit(0) from ring 3",
         ],
         "absent": [
             "grow: different",

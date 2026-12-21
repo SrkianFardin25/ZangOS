@@ -22,6 +22,7 @@ const ENOTEMPTY: i64 = -39;
 const EBUSY: i64 = -16;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
+const ENOSYS: i64 = -38;
 const EAGAIN: i64 = -11;
 const EINVAL: i64 = -22;
 const ECHILD: i64 = -10;
@@ -103,6 +104,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
     crate::arch::usermode::set_fs_base(crate::kernel::process::fs_base());
     let arguments = crate::arch::abi::arguments(context);
     let (first, second, third, fourth) = (arguments[0], arguments[1], arguments[2], arguments[3]);
+    let (fifth, sixth) = (arguments[4], arguments[5]);
     match number {
         SYS_WRITE => write(context, first, second as *const u8, third as usize) as u64,
         SYS_READ => read(context, first, second as *mut u8, third as usize) as u64,
@@ -129,7 +131,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         }
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
-        SYS_MMAP => mmap(second as usize) as u64,
+        SYS_MMAP => mmap(first, second as usize, third, fourth, fifth, sixth) as u64,
         SYS_BRK => brk(first),
         SYS_GETPID => crate::kernel::process::current(),
         SYS_STAT => stat(
@@ -1637,7 +1639,25 @@ fn put(stat: &mut [u8], at: usize, value: u64) {
 pub const MMAP_START: u64 = 0xA0_0000;
 const MMAP_END: u64 = 0xC0_0000;
 
-fn mmap(length: usize) -> i64 {
+/// A mapping of memory. This kernel can give a program anonymous memory and
+/// nothing else: a mapping of a file's contents, a shared mapping, or a
+/// mapping at an address the program chose is not something it can do, and
+/// answering with anonymous memory instead would hand the program the wrong
+/// bytes with no error to say so.
+fn mmap(address: u64, length: usize, prot: u64, flags: u64, fd: u64, offset: u64) -> i64 {
+    const MAP_SHARED: u64 = 0x01;
+    const MAP_FIXED: u64 = 0x10;
+    const MAP_ANONYMOUS: u64 = 0x20;
+    let _ = (address, prot);
+    if flags & MAP_ANONYMOUS == 0 || flags & (MAP_SHARED | MAP_FIXED) != 0 {
+        return ENOSYS;
+    }
+    if fd != u64::MAX && fd != 0 {
+        return ENOSYS;
+    }
+    if offset != 0 {
+        return EINVAL;
+    }
     let rounded = (length as u64).div_ceil(4096) * 4096;
     let start = crate::kernel::process::mmap_top();
     if start + rounded > MMAP_END {

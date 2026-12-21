@@ -74,8 +74,54 @@ core::arch::global_asm!(
     "hlt",
 );
 
+#[inline(always)]
+unsafe fn syscall6(number: u64, args: [u64; 6]) -> i64 {
+    let result: i64;
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") number as i64 => result,
+            in("rdi") args[0],
+            in("rsi") args[1],
+            in("rdx") args[2],
+            in("r10") args[3],
+            in("r8") args[4],
+            in("r9") args[5],
+            lateout("rcx") _,
+            lateout("r11") _,
+        );
+    }
+    result
+}
+
+/// What a mapping asks for. Anonymous memory is something this kernel can give;
+/// a mapping of a file's contents is not, and it has to say so instead of
+/// handing back memory with nothing in it.
+unsafe fn check_mappings() {
+    const PROT_READ_WRITE: u64 = 3;
+    const MAP_PRIVATE_ANONYMOUS: u64 = 0x02 | 0x20;
+    let anonymous = unsafe { syscall6(9, [0, 4096, PROT_READ_WRITE, MAP_PRIVATE_ANONYMOUS, u64::MAX, 0]) };
+    if anonymous <= 0 {
+        print(b"grow: anonymous mapping failed\n");
+        unsafe { syscall3(60, 1, 0, 0) };
+        loop {}
+    }
+    print(b"grow: anonymous mapping ok\n");
+    // A file mapping: flags has no MAP_ANONYMOUS, and the descriptor is a real
+    // one. Answering with memory would be a lie about a file's contents.
+    let file = unsafe { syscall6(9, [0, 4096, PROT_READ_WRITE, 0x02, 3, 0]) };
+    if file != -38 {
+        print_number(b"grow: file mapping answered ", file);
+        print(b"\n");
+        unsafe { syscall3(60, 1, 0, 0) };
+        loop {}
+    }
+    print(b"grow: file mapping refused\n");
+}
+
 #[no_mangle]
 pub extern "C" fn program_main() -> ! {
+    unsafe { check_mappings() };
     let fd = unsafe {
         syscall3(
             2,
