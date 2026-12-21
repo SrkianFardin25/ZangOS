@@ -348,6 +348,11 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
     }
     let space = paging::create().ok_or(())?;
     copy_window(parent.space.window, space.window);
+    // The child holds the same pipe ends as the parent, so each one is an end
+    // more: a reader must not think the writer is gone while the child has it.
+    for entry in parent.fds.iter() {
+        crate::kernel::syscall::pipe_hold(entry);
+    }
     let mut child_context = *context;
     child_context.rax = 0;
     let pid = unsafe { NEXT_PID };
@@ -464,6 +469,11 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
 pub fn exit(status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
+    // The ends this process held go with it, or a pipe would stay open for ever
+    // and a reader would wait for a writer that is already gone.
+    for entry in me.fds.iter() {
+        crate::kernel::syscall::pipe_drop(entry);
+    }
     unsafe {
         (*entry(index)).exited = true;
         (*entry(index)).status = status;
