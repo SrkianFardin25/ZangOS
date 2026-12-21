@@ -575,6 +575,50 @@ SESSIONS = [
         ],
     },
     {
+        # The lookup of a program's own name goes through a link: /bin/cat is a
+        # link to /busybox. Once in a while, after the directory changed, that
+        # lookup came back with nothing and the shell said "cat: not found".
+        # Twenty rounds of writing a file, reading it back and removing it in one
+        # boot put that lookup through its paces on every run, and the last three
+        # commands repeat the case that failed in CI: a link to nothing, then a
+        # program read through it. The rounds are two lines of ten because a
+        # line longer than this is its own trouble for the line editor.
+        "name": "symlink-loop",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "type": [
+            "f", "o", "r", "spc", "i", "spc", "i", "n", "spc", "1", "spc",
+            "2", "spc", "3", "spc", "4", "spc", "5", "spc", "6", "spc", "7",
+            "spc", "8", "spc", "9", "spc", "1", "0", "semicolon", "spc", "d", "o",
+            "spc", "e", "c", "h", "o", "spc", "x", "spc", "shift-dot", "spc", "slash",
+            "f", "semicolon", "spc", "c", "a", "t", "spc", "slash", "f", "semicolon", "spc",
+            "r", "m", "spc", "minus", "f", "spc", "slash", "f", "semicolon", "spc", "d",
+            "o", "n", "e", "ret", "f", "o", "r", "spc", "i", "spc", "i",
+            "n", "spc", "1", "spc", "2", "spc", "3", "spc", "4", "spc", "5",
+            "spc", "6", "spc", "7", "spc", "8", "spc", "9", "spc", "1", "0",
+            "semicolon", "spc", "d", "o", "spc", "e", "c", "h", "o", "spc", "x",
+            "spc", "shift-dot", "spc", "slash", "f", "semicolon", "spc", "c", "a", "t", "spc",
+            "slash", "f", "semicolon", "spc", "r", "m", "spc", "minus", "f", "spc", "slash",
+            "f", "semicolon", "spc", "d", "o", "n", "e", "ret", "l", "n", "spc",
+            "minus", "s", "spc", "slash", "n", "o", "w", "h", "e", "r", "e",
+            "dot", "t", "x", "t", "spc", "slash", "d", "e", "a", "d", "dot",
+            "t", "x", "t", "ret", "c", "a", "t", "spc", "slash", "d", "e",
+            "a", "d", "dot", "t", "x", "t", "ret", "e", "c", "h", "o",
+            "spc", "l", "o", "o", "p", "d", "o", "n", "e", "ret",
+        ],
+        "expect": [
+            "can't open '/dead.txt'",
+            "loopdone",
+        ],
+        "absent": [
+            "not found",
+            "Permission denied",
+            "File exists",
+            "the directory is full",
+        ],
+    },
+    {
         "name": "sleepy",
         "wait": ["TICKS: 200"],
         "keys": [("t", "ELF: loaded /sleepy")],
