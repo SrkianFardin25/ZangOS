@@ -78,6 +78,9 @@ pub(crate) struct Process {
     /// program that replaces itself must not take the shell's away.
     pub(crate) fds: [crate::kernel::syscall::OpenFile; crate::kernel::syscall::MAX_FDS],
     pub(crate) handlers: [u64; 8],
+    /// The signals this process has blocked, one bit each. A program that
+    /// blocks a signal expects it to stay blocked until it says otherwise.
+    pub(crate) sigmask: u64,
     pub(crate) restorers: [u64; 8],
     /// Where the program was when the handler was called, so it can go back.
     pub(crate) interrupted: Context,
@@ -107,6 +110,7 @@ const EMPTY: Process = Process {
     mmap_top: crate::kernel::syscall::MMAP_START,
     fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
     handlers: [0; 8],
+    sigmask: 0,
     restorers: [0; 8],
     interrupted: NO_CONTEXT,
     interrupted_at: 0,
@@ -290,14 +294,26 @@ pub fn handler(signal: u64) -> Option<(u64, u64)> {
     }
 }
 
-pub fn set_handler(signal: u64, handler: u64, restorer: u64) {
+pub fn set_handler(signal: u64, handler: u64, restorer: u64) -> bool {
     if signal >= 8 {
-        return;
+        return false;
     }
     unsafe {
         let process = &mut *entry(running());
         process.handlers[signal as usize] = handler;
         process.restorers[signal as usize] = restorer;
+    }
+    true
+}
+
+/// The set of signals this process has blocked, as one bit per signal.
+pub fn sigmask() -> u64 {
+    unsafe { (*entry(running())).sigmask }
+}
+
+pub fn set_sigmask(mask: u64) {
+    unsafe {
+        (*entry(running())).sigmask = mask;
     }
 }
 
