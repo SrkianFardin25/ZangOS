@@ -135,6 +135,33 @@ pub extern "C" fn program_main() -> ! {
         write_number(mapped as u64);
         write(b"\n");
 
+        // Memory a program gives back is memory it no longer has: the next
+        // mapping may land on the same pages, and it must be clean when it
+        // does. A program cannot give back memory it never had.
+        let page = syscall6(9, [0, 4096, 3, 0x22, u64::MAX, 0]);
+        if page > 0 {
+            let mut at = page as *mut u8;
+            let mut left = 4096;
+            while left > 0 {
+                unsafe { core::ptr::write_volatile(at, 0xA5) };
+                at = unsafe { at.add(1) };
+                left -= 1;
+            }
+        }
+        let freed = syscall3(11, page as u64, 4096, 0);
+        let again = syscall6(9, [0, 4096, 3, 0x22, u64::MAX, 0]);
+        let clean = again > 0 && unsafe { core::ptr::read_volatile(again as *const u8) } == 0;
+        let refused = syscall3(11, 0x1000, 4096, 0);
+        write(b"probe: munmap ");
+        write_number(freed as u64);
+        write(b" reuse ");
+        write_number((again == page) as u64);
+        write(b" clean ");
+        write_number(clean as u64);
+        write(b" refused ");
+        write_number((-refused) as u64);
+        write(b"\n");
+
         // The pool has a margin at the end of the window, so a program that
         // touches the page after the last one it was given touches its own
         // window and not the kernel's memory past it. Fill the pool, then read

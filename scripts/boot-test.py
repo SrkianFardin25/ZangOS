@@ -63,6 +63,7 @@ SESSIONS = [
             "probe: mmap 10485760",
             "probe: last mmap page 12574720",
             "probe: read after the pool 0",
+            "probe: munmap 0 reuse 1 clean 1 refused 22",
             "probe: uid 1000",
             "probe: uname 0 Linux",
             "probe: writev 10",
