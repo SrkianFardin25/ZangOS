@@ -8,7 +8,7 @@
 //! (Linux 7.3.10): `boot/`, `entry/`, `include/`, `kernel/`, `lib/` and `mm/`.
 
 #[cfg(target_arch = "x86_64")]
-pub mod x86_64;
+pub mod x86;
 
 /// The class of ELF file this machine runs, and how many bytes a pointer takes
 /// in it: the loader refuses anything else instead of guessing.
@@ -18,7 +18,7 @@ pub const ELF_CLASS: u8 = 2;
 pub const POINTER_BYTES: usize = 8;
 
 #[cfg(target_arch = "x86_64")]
-pub use x86_64::{
+pub use x86::{
     entry::{
         syscall::{arch_prctl, return_through, MACHINE},
         usermode,
