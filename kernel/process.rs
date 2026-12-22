@@ -303,7 +303,7 @@ pub fn fds() -> *mut crate::kernel::syscall::OpenFile {
 
 /// The handler and the return code a program installed for a signal, if any.
 pub fn handler(signal: u64) -> Option<(u64, u64)> {
-    if signal < 1 || signal > 64 {
+    if !(1..=64).contains(&signal) {
         return None;
     }
     unsafe {
@@ -324,7 +324,7 @@ pub fn handler(signal: u64) -> Option<(u64, u64)> {
 pub fn set_handler(signal: u64, handler: u64, restorer: u64) -> bool {
     const SIGKILL: u64 = 9;
     const SIGSTOP: u64 = 19;
-    if signal < 1 || signal > 64 || signal == SIGKILL || signal == SIGSTOP {
+    if !(1..=64).contains(&signal) || signal == SIGKILL || signal == SIGSTOP {
         return false;
     }
     unsafe {
