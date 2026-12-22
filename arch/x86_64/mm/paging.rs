@@ -82,6 +82,21 @@ pub fn enter(space: &Space) {
     }
 }
 
+/// Whether a program's buffer is memory the program owns: every byte from
+/// `address` to `address + size` has to be inside its window. Linux asks the
+/// same question before it copies anything for a program, and refuses the whole
+/// range unless both ends are below the user limit
+/// (linux-7.3.10/include/asm-generic/access_ok.h:35-36). A length that would
+/// carry the end past the address space is not inside anything, and neither is
+/// a range that starts below the window: that memory is the kernel's.
+pub fn access_ok(address: u64, size: u64) -> bool {
+    if size == 0 {
+        return true;
+    }
+    let end = WINDOW + WINDOW_BYTES;
+    size <= WINDOW_BYTES && address >= WINDOW && address <= end - size
+}
+
 /// The physical address behind a program address, for the loader.
 pub fn physical(space: &Space, address: u64) -> u64 {
     // An address below the program is not the program's memory: saying so with

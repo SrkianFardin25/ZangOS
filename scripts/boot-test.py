@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 32 entries on the disk",
+    "FS: 33 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -699,6 +699,29 @@ SESSIONS = [
         ],
         "absent": [
             "access: wrong answer",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
+        # A buffer a program names has to be the program's own memory. Memory
+        # below the window is the kernel's, and a buffer that starts inside the
+        # window and ends past it is half the program's: Linux refuses both with
+        # EFAULT before it copies anything (fs/read_write.c:564, :677).
+        "name": "usercopy",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "u", "s", "e", "r", "c", "o", "p", "y", "ret",
+        ],
+        "expect": [
+            "usercopy: ok",
+            "usercopy: done",
+        ],
+        "absent": [
+            "usercopy: wrong answer",
             "unknown number",
             "not found",
         ],
