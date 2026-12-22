@@ -49,6 +49,12 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             // A copy runs as the process it was copied from does.
             uid: parent.uid,
             gid: parent.gid,
+            nice: parent.nice,
+            // A child starts level with its parent rather than at zero, or a
+            // program that forks would hand its children a share of the machine
+            // its own work never earned (linux-7.3.10/kernel/sched/fair.c,
+            // `task_fork_fair`: the child is placed where the parent is).
+            vruntime: parent.vruntime,
             context: child_context,
             heap_top: parent.heap_top,
             mmap_top: parent.mmap_top,

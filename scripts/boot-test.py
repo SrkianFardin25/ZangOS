@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 35 entries on the disk",
+    "FS: 36 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -782,6 +782,34 @@ SESSIONS = [
         ],
     },
     {
+        # A priority is not a label either: a process that is owed less of the
+        # machine gets less of it. The child at nice 19 prints five lines, the
+        # one at nice 0 prints forty, and the one that kept the ordinary
+        # priority finishes first: with an even share the short job would end
+        # long before the long one.
+        "name": "priority",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "p", "r", "i", "o", "r", "i", "t", "y", "ret",
+        ],
+        "expect": [
+            "priority: low nice 19",
+            "priority: getpriority 20",
+            "priority: raise denied",
+            "priority: high got more of the machine",
+            "priority: done",
+        ],
+        "absent": [
+            "priority: shares were even",
+            "priority: raise allowed",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
         # A buffer a program names has to be the program's own memory. Memory
         # below the window is the kernel's, and a buffer that starts inside the
         # window and ends past it is half the program's: Linux refuses both with
@@ -1115,6 +1143,27 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                         for line in spec["expect"]:
                             if line not in after:
                                 failure = f"missing after the key was typed: {line!r}"
+                                break
+                    # A count is a result a presence check cannot state: how
+                    # many lines a process managed to print is how much of the
+                    # machine it got.
+                    if not failure:
+                        for text, count in spec.get("at_least", []):
+                            if after.count(text) < count:
+                                failure = (
+                                    f"{text!r} appears {after.count(text)} times, "
+                                    f"fewer than {count}"
+                                )
+                                break
+                    # And the order of two lines is a result too: which process
+                    # finished first is the whole question in a priority test.
+                    if not failure:
+                        for first, second in spec.get("order", []):
+                            if after.find(first) < 0 or after.find(second) < 0:
+                                failure = f"missing for the order check: {first!r}, {second!r}"
+                                break
+                            if after.find(first) > after.find(second):
+                                failure = f"{second!r} came before {first!r}"
                                 break
                     # Lines a session must not contain: an applet that says it
                     # could not find a file has not been shown to work.

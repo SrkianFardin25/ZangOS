@@ -24,6 +24,15 @@ pub(crate) const SYS_ACCESS: u64 = 21;
 /// chmod and chown, each with the pair Linux gives them: the call that names a
 /// path and the one that names an open file, and the `at` forms a shell uses
 /// when it has a directory descriptor.
+/// The priority calls: `nice` changes the caller's own value, and
+/// `getpriority`/`setpriority` name a process and use the encoded value Linux
+/// uses, where 20 is nice 0 (linux-7.3.10/kernel/sched/core.c:629 names
+/// `set_user_nice` as where a task's priority and weight change).
+pub(crate) const SYS_NICE: u64 = 34;
+pub(crate) const SYS_GETPRIORITY: u64 = 140;
+pub(crate) const SYS_SETPRIORITY: u64 = 141;
+/// The encoded value a priority call carries is the nice value plus this.
+pub(crate) const PRIO_OFFSET: i64 = 20;
 pub(crate) const SYS_CHMOD: u64 = 90;
 pub(crate) const SYS_FCHMOD: u64 = 91;
 pub(crate) const SYS_CHOWN: u64 = 92;
@@ -228,6 +237,9 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
             }
         }
         SYS_ACCESS => access(first as *const u8, second) as u64,
+        SYS_NICE => set_nice_of(first as i64) as u64,
+        SYS_GETPRIORITY => get_priority() as u64,
+        SYS_SETPRIORITY => set_priority(first, third as i64) as u64,
         SYS_CHMOD => chmod(first as *const u8, second) as u64,
         SYS_FCHMOD => fchmod(first, second) as u64,
         SYS_FCHMODAT => chmod(second as *const u8, third) as u64,
@@ -502,6 +514,39 @@ pub(crate) fn access(path: *const u8, mode: u64) -> i64 {
     } else {
         EACCES
     }
+}
+
+/// `nice`: moves the caller's own priority by `increment` and answers with the
+/// value it now has. A process may always lower its own priority, and raising it
+/// (a smaller nice value) needs to be root, which is what Linux asks for
+/// (linux-7.3.10/kernel/sched/core.c:629, `set_user_nice`).
+fn set_nice_of(increment: i64) -> i64 {
+    let wanted = (crate::kernel::process::nice() as i64 + increment).clamp(-20, 19);
+    if wanted < crate::kernel::process::nice() as i64 && crate::kernel::process::uid() != 0 {
+        return EPERM;
+    }
+    crate::kernel::process::set_nice(wanted as i32);
+    crate::kernel::process::nice() as i64
+}
+
+/// `getpriority`: the caller's priority, in the encoded value Linux reports,
+/// which is the nice value plus 20 (so 20 is the ordinary one).
+fn get_priority() -> i64 {
+    crate::kernel::process::nice() as i64 + PRIO_OFFSET
+}
+
+/// `setpriority`: the same, for the encoded value a caller passes. Anything
+/// outside the range a priority can have is not a value at all.
+fn set_priority(_which: u64, encoded: i64) -> i64 {
+    let wanted = encoded - PRIO_OFFSET;
+    if !(-20..=19).contains(&wanted) {
+        return EINVAL;
+    }
+    if wanted < crate::kernel::process::nice() as i64 && crate::kernel::process::uid() != 0 {
+        return EPERM;
+    }
+    crate::kernel::process::set_nice(wanted as i32);
+    0
 }
 
 /// Whether the running process may change what this entry says about itself:

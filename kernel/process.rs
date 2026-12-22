@@ -66,6 +66,14 @@ pub(crate) struct Process {
     /// caller's) and what `getuid` reports.
     pub(crate) uid: u32,
     pub(crate) gid: u32,
+    /// How much of the machine this process is owed, and how much it has had.
+    /// The nice value is the number a person sets (-20 most, 19 least) and the
+    /// weight is what that value means to the scheduler; `vruntime` is the time
+    /// it has used, charged by weight, and the scheduler runs the process with
+    /// the smallest one (linux-7.3.10/kernel/sched/fair.c:2225, `update_curr`,
+    /// and :303, `calc_delta_fair`, which scales the charge by the weight).
+    pub(crate) nice: i32,
+    pub(crate) vruntime: u64,
     /// Whether the parent has already been told about this stop. A stop is
     /// news once: a parent that asks again hears nothing new, the way it would
     /// from any other system.
@@ -123,6 +131,8 @@ pub(crate) const EMPTY: Process = Process {
     cwd: crate::fs::ROOT_ID,
     uid: crate::kernel::syscall::USER_ID as u32,
     gid: crate::kernel::syscall::GROUP_ID as u32,
+    nice: 0,
+    vruntime: 0,
     stop_reported: false,
     status: 0,
     waiting: false,
@@ -144,6 +154,10 @@ pub(crate) const EMPTY: Process = Process {
     interrupted_at: 0,
     interrupted_call: false,
 };
+
+/// The weight of a process at nice 0, which is what a charge is measured
+/// against.
+pub(crate) const NICE_0_LOAD: u64 = 1024;
 
 pub(crate) const MAX: usize = 4;
 /// How much room a process gets on the kernel side. A system call goes through
@@ -227,6 +241,48 @@ pub fn start(space: Space) {
         });
         CURRENT = 0;
         NEXT_PID = 2;
+    }
+}
+
+/// The nice value of the running process, and how much of the machine it has
+/// used so far.
+pub fn nice() -> i32 {
+    unsafe { (*entry(running())).nice }
+}
+
+/// Charges the running process for the time it has just used, in proportion to
+/// its weight: a process that is owed twice as much is charged half as much for
+/// the same tick (linux-7.3.10/kernel/sched/fair.c:303, `calc_delta_fair`).
+pub fn charge(delta: u64, weight: u64) {
+    unsafe {
+        let process = entry(running());
+        let scaled = delta.saturating_mul(NICE_0_LOAD) / weight.max(1);
+        (*process).vruntime = (*process).vruntime.saturating_add(scaled.max(1));
+    }
+}
+
+/// The weight a nice value is worth: 1024 at nice 0, about 1.25x less for every
+/// step down and 1.25x more for every step up, which is the shape of Linux's
+/// `sched_prio_to_weight` (linux-7.3.10/kernel/sched/core.c:1574).
+pub fn weight(nice: i32) -> u64 {
+    const NICE_0_LOAD: u64 = 1024;
+    let steps = nice.clamp(-20, 19).unsigned_abs();
+    let mut weight = NICE_0_LOAD;
+    for _ in 0..steps {
+        weight = if nice > 0 {
+            weight.saturating_mul(4) / 5
+        } else {
+            weight.saturating_mul(5) / 4
+        };
+    }
+    weight.max(1)
+}
+
+/// Sets the nice value of the running process, clamped to the range a nice
+/// value has (linux-7.3.10/include/linux/sched/prio.h: PRIO_MIN and PRIO_MAX).
+pub fn set_nice(nice: i32) {
+    unsafe {
+        (*entry(running())).nice = nice.clamp(-20, 19);
     }
 }
 
