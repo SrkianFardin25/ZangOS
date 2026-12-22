@@ -376,7 +376,6 @@ SESSIONS = [
         # A directory the shell can change into: cd, pwd from there, a relative
         # listing, and a relative open of a file in it.
         "name": "cwd",
-        "xfail": "known bug 95: child fails right after fork under load",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "serial_input": True,
@@ -453,7 +452,6 @@ SESSIONS = [
         # A directory made at the prompt, a file put in it and taken away
         # again, and the directory taken away once it is empty.
         "name": "mkdir",
-        "xfail": "known bug 95: child fails right after fork under load",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "serial_input": True,
@@ -492,7 +490,6 @@ SESSIONS = [
         # A file given another name, then moved into a directory, and the old
         # name gone both times.
         "name": "rename",
-        "xfail": "known bug 95: child fails right after fork under load",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "serial_input": True,
@@ -608,7 +605,7 @@ SESSIONS = [
         # program read through it. The rounds are two lines of ten because a
         # line longer than this is its own trouble for the line editor.
         "name": "symlink-loop",
-        "xfail": "known bug 95: child fails right after fork under load",
+        "xfail": "known bug 95: stale input echoed into the previous command output",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "type_delay": 0.15,
@@ -649,7 +646,7 @@ SESSIONS = [
         # link names has to still be there afterwards, and a link that points at
         # nothing has to come off the directory like any other entry.
         "name": "unlink-link",
-        "xfail": "known bug 95: child fails right after fork under load",
+        "xfail": "known bug 95: stale input echoed into the previous command output",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "type_delay": 0.15,
@@ -709,10 +706,10 @@ SESSIONS = [
         # A pipeline carries its output: the reader must not decide the writer is
         # gone while the child that writes still holds its end of the pipe.
         "name": "pipeline",
+        "xfail": "known bug 95: after a fork the child's PATH search stops before /bin (sh: ls: not found)",
         # A known fault kills one child of the pipeline right after fork; it is
         # written down in issue 95 with the evidence and comes off this list
         # when it is fixed.
-        "xfail": "known bug 95: child killed right after fork under load",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "serial_input": True,
