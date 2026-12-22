@@ -1,0 +1,40 @@
+name: repro-fork
+
+# The shell loop this runs shows issue #95, a bug that is not fixed yet, so it
+# is not part of the verify workflow: a red check on every push would hide the
+# real failures. Run it by hand from the Actions tab when working on #95.
+on:
+  workflow_dispatch:
+
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Install QEMU
+        run: |
+          sudo sh -c 'for f in /etc/apt/sources.list.d/*; do
+            case "$f" in
+              *.list|*.sources) grep -qi "ubuntu.com" "$f" || rm -f "$f" ;;
+            esac
+          done'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+
+      - name: Build the image
+        run: ./x image
+
+      - name: Run the loop until it fails
+        run: python3 scripts/repro-fork.py zangos.img artifacts 10
+
+      - name: Keep the serial log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: repro-fork-artifacts
+          path: artifacts/
+          if-no-files-found: warn
