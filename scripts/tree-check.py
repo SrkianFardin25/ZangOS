@@ -274,7 +274,15 @@ def main() -> int:
     # only part of the tarball shows up here as a small number, not as a wrong
     # answer.
     source = args.listing or args.linux or "/workspace/linux-ref/linux-7.3.10"
-    print(f"# {source}: {len(linux)} folders, {len(mine)} of ours")
+    # How much of Linux's tree is here, in one line: the folders Linux has, how
+    # many folders we have, and how many of ours sit at a path Linux also has.
+    # The last number is the one the table totals, so the two cannot be read as
+    # a disagreement.
+    at_linux_path = sum(1 for path in mine if path in linux)
+    print(
+        f"# {source}: {len(linux)} folders in Linux; we have {len(mine)} folders, "
+        f"{at_linux_path} of them at a path Linux has"
+    )
     if args.strict:
         return strict(mine, linux)
     if args.summary:
