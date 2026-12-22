@@ -268,7 +268,8 @@ SESSIONS = [
         "keys": [("g", "ELF: loaded /signals")],
         "type": ["ctrl-c"],
         "expect": [
-            "signals: high signal refused",
+            "signals: high signal accepted",
+            "signals: kill refused",
             "signals: mask kept",
             "signals: waiting for an interrupt",
             "SIGNAL: interrupt, calling the handler in process 1",
