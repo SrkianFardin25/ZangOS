@@ -265,7 +265,6 @@ SESSIONS = [
         "name": "handler",
         "wait": ["TICKS: 200"],
         "keys": [("g", "ELF: loaded /signals")],
-        "serial_input": True,
         "type": ["ctrl-c"],
         "expect": [
             "signals: high signal refused",
@@ -287,7 +286,6 @@ SESSIONS = [
         "name": "interrupt",
         "wait": ["TICKS: 200"],
         "keys": [("h", "ELF: loaded /plain")],
-        "serial_input": True,
         "type": ["ctrl-c"],
         "expect": [
             "plain: waiting with no handler",
@@ -322,7 +320,6 @@ SESSIONS = [
         "name": "jobcontrol",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
-        "serial_input": True,
         "type": [
             "slash", "p", "l", "a", "i", "n", "ret",
             "ctrl-z",
