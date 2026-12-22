@@ -4,3 +4,5 @@
 //! is here is the part that is not about one instruction set.
 
 pub mod page_alloc;
+
+pub mod mmap;

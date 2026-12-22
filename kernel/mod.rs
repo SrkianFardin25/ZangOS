@@ -8,6 +8,7 @@
 
 pub mod exit;
 pub mod fork;
+pub mod panic;
 pub mod process;
 pub mod sched;
 pub mod signal;
