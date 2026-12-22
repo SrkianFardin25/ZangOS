@@ -1044,16 +1044,40 @@ fn writev(context: &mut crate::arch::Context, fd: u64, vectors: *const u8, count
     if count > IOV_MAX {
         return EINVAL;
     }
+    // Every vector is read before anything is written, the way Linux imports
+    // them all first and refuses the whole call when one of them is not the
+    // program's memory (linux-7.3.10/fs/read_write.c:1046, `import_iovec`).
+    // Checking as each vector is reached would put the first vectors on the
+    // terminal and then answer EFAULT.
+    for index in 0..count {
+        let base = unsafe { core::ptr::read_unaligned(vectors.add(index * 16) as *const u64) };
+        let length =
+            unsafe { core::ptr::read_unaligned(vectors.add(index * 16 + 8) as *const u64) };
+        if !crate::arch::paging::access_ok(base, length) {
+            return EFAULT;
+        }
+    }
     let mut total = 0i64;
     for index in 0..count {
         let base = unsafe { core::ptr::read_unaligned(vectors.add(index * 16) as *const u64) };
         let length = unsafe { core::ptr::read_unaligned(vectors.add(index * 16 + 8) as *const u64) }
             as usize;
-        let wrote = write(context, fd, base as *const u8, length);
-        if wrote < 0 {
-            return wrote;
+        // A write that takes less than the whole vector leaves the rest to be
+        // written, which is what Linux's `do_loop_readv_writev` does: it loops
+        // while the iterator still has bytes (fs/read_write.c:846).
+        let mut done = 0usize;
+        while done < length {
+            let at = unsafe { (base as *const u8).add(done) };
+            let wrote = write(context, fd, at, length - done);
+            if wrote < 0 {
+                return if total > 0 { total } else { wrote };
+            }
+            if wrote == 0 {
+                break;
+            }
+            done += wrote as usize;
+            total += wrote;
         }
-        total += wrote;
     }
     total
 }
