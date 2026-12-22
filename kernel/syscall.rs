@@ -246,7 +246,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         }
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
-            let pid = crate::kernel::process::wait(context, first as i64, second, third);
+            let pid = crate::kernel::exit::wait(context, first as i64, second, third);
             if pid == crate::kernel::process::NO_CHILD {
                 ECHILD as u64
             } else {
@@ -285,11 +285,11 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_RT_SIGRETURN => return_to_interrupted(context),
         SYS_EXIT_GROUP => {
             crate::lib::print_line(&format_args!("SYSCALL: exit_group({}) from ring 3", first));
-            crate::kernel::process::exit(first as i64)
+            crate::kernel::exit::exit(first as i64)
         }
         SYS_EXIT => {
             crate::lib::print_line(&format_args!("SYSCALL: exit({}) from ring 3", first));
-            crate::kernel::process::exit(first as i64)
+            crate::kernel::exit::exit(first as i64)
         }
         _ => {
             crate::lib::print_line(&format_args!("SYSCALL: unknown number {}", number));
