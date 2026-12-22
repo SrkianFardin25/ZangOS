@@ -1672,7 +1672,11 @@ fn put(stat: &mut [u8], at: usize, value: u64) {
 
 /// Anonymous memory for the program, from a bump region above the heap.
 pub const MMAP_START: u64 = 0xA0_0000;
-const MMAP_END: u64 = 0xC0_0000;
+/// Where the pool a program maps ends. The window a program lives in ends at
+/// 0xC0_0000 and the mapping at that address is the kernel's own, so the pool
+/// stops one page short: a program that touches the page after the last one it
+/// was given touches its own window instead of the kernel's memory.
+const MMAP_END: u64 = 0xBF_F000;
 
 /// A mapping of memory. This kernel can give a program anonymous memory and
 /// nothing else: a mapping of a file's contents, a shared mapping, or a
