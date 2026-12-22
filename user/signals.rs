@@ -126,18 +126,32 @@ pub extern "C" fn _start() -> ! {
         // A signal this kernel cannot hold has to be refused. A program that is
         // told its handler is installed, and then never called, is worse off
         // than one that is told the truth.
-        let refused = syscall4(
+        // Linux lets a program catch SIGTSTP, and refuses only the signals
+        // that cannot be caught at all (kernel/signal.c do_sigaction).
+        let caught = syscall4(
             SYS_RT_SIGACTION,
             20,
             core::ptr::addr_of!(ACTION) as u64,
             0,
             8,
         );
-        if refused != -22 {
-            write(b"signals: high signal accepted\n");
+        if caught != 0 {
+            write(b"signals: high signal refused\n");
             syscall3(SYS_EXIT, 1, 0, 0);
         }
-        write(b"signals: high signal refused\n");
+        write(b"signals: high signal accepted\n");
+        let refused = syscall4(
+            SYS_RT_SIGACTION,
+            9,
+            core::ptr::addr_of!(ACTION) as u64,
+            0,
+            8,
+        );
+        if refused != -22 {
+            write(b"signals: kill accepted\n");
+            syscall3(SYS_EXIT, 1, 0, 0);
+        }
+        write(b"signals: kill refused\n");
         // Blocking a signal has to stick: the kernel keeps the set the program
         // gives it, so asking for it back answers the same thing.
         let wanted: u64 = 1 << (SIGINT - 1);

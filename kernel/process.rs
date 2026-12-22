@@ -77,11 +77,11 @@ pub(crate) struct Process {
     /// that opened it: another program's opens must not appear in it, and a
     /// program that replaces itself must not take the shell's away.
     pub(crate) fds: [crate::kernel::syscall::OpenFile; crate::kernel::syscall::MAX_FDS],
-    pub(crate) handlers: [u64; 8],
+    pub(crate) handlers: [u64; 65],
     /// The signals this process has blocked, one bit each. A program that
     /// blocks a signal expects it to stay blocked until it says otherwise.
     pub(crate) sigmask: u64,
-    pub(crate) restorers: [u64; 8],
+    pub(crate) restorers: [u64; 65],
     /// Where the program was when the handler was called, so it can go back.
     pub(crate) interrupted: Context,
     pub(crate) interrupted_at: u64,
@@ -114,9 +114,9 @@ const EMPTY: Process = Process {
     heap_top: crate::kernel::syscall::HEAP_START,
     mmap_top: crate::kernel::syscall::MMAP_START,
     fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
-    handlers: [0; 8],
+    handlers: [0; 65],
     sigmask: 0,
-    restorers: [0; 8],
+    restorers: [0; 65],
     interrupted: NO_CONTEXT,
     interrupted_at: 0,
     interrupted_call: false,
@@ -303,7 +303,7 @@ pub fn fds() -> *mut crate::kernel::syscall::OpenFile {
 
 /// The handler and the return code a program installed for a signal, if any.
 pub fn handler(signal: u64) -> Option<(u64, u64)> {
-    if signal >= 8 {
+    if signal < 1 || signal > 64 {
         return None;
     }
     unsafe {
@@ -318,8 +318,13 @@ pub fn handler(signal: u64) -> Option<(u64, u64)> {
     }
 }
 
+/// Records the handler a program installed for a signal, the way Linux's
+/// `do_sigaction` (kernel/signal.c) does: a signal number out of range, or one
+/// that cannot be caught at all (SIGKILL, SIGSTOP), is refused with EINVAL.
 pub fn set_handler(signal: u64, handler: u64, restorer: u64) -> bool {
-    if signal >= 8 {
+    const SIGKILL: u64 = 9;
+    const SIGSTOP: u64 = 19;
+    if signal < 1 || signal > 64 || signal == SIGKILL || signal == SIGSTOP {
         return false;
     }
     unsafe {
