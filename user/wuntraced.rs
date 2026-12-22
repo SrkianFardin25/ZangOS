@@ -112,11 +112,17 @@ pub extern "C" fn program_main() -> ! {
         let helper = syscall1(57, 0);
         if helper == 0 {
             let sleep = core::ptr::addr_of_mut!(SLEEP) as *mut u8;
-            // 400 ms: long enough for the stop to have happened.
-            *(sleep as *mut [u8; 8]) = 0u64.to_le_bytes();
-            *(sleep.add(8) as *mut [u8; 8]) = 400_000_000u64.to_le_bytes();
-            syscall2(35, sleep as u64, 0);
-            syscall2(62, child as u64, SIGCONT);
+            // The continue is sent again and again for two seconds, not once:
+            // the stop happens when the person types it, and a single continue
+            // that arrives before the stop is a continue for a process that has
+            // not stopped yet, which does nothing and leaves the child stopped
+            // for ever. Repeating it makes the order of the two irrelevant.
+            for _ in 0..20 {
+                *(sleep as *mut [u8; 8]) = 0u64.to_le_bytes();
+                *(sleep.add(8) as *mut [u8; 8]) = 100_000_000u64.to_le_bytes();
+                syscall2(35, sleep as u64, 0);
+                syscall2(62, child as u64, SIGCONT);
+            }
             syscall1(60, 0);
         }
 
