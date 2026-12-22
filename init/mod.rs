@@ -5,7 +5,7 @@
 //! an interrupt descriptor table, prints its name to the screen and the serial
 //! port, and reads keys from the PS/2 keyboard.
 
-use crate::arch::{gdt, interrupts, paging, pic, stack, timer, usermode};
+use crate::arch::{gdt, interrupts, paging, pic, timer, usermode};
 use crate::drivers::{ata::disk, input::keyboard, tty::serial, video::console::vga};
 use crate::fs;
 use crate::fs::binfmt_elf;
@@ -233,9 +233,9 @@ fn run_program_with(name: &'static str, args: &[&str]) -> ! {
                 name, loaded.entry
             ));
             process::start(space);
-            let stack = stack::build(
+            let stack = crate::fs::binfmt_elf::build(
                 Some(&space),
-                &stack::Start {
+                &crate::fs::binfmt_elf::Start {
                     entry: loaded.entry,
                     phdr: loaded.phdr,
                     phentsize: loaded.phentsize,
