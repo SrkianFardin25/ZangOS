@@ -34,7 +34,7 @@ pub fn resume_at(index: usize) -> ! {
     let process = unsafe { *entry(index) };
     process::own_kernel_stack(index);
     crate::arch::usermode::set_fs_base(process.fs_base);
-    crate::arch::usermode::resume(&process.context)
+    crate::arch::usermode::resume_current(&process.context)
 }
 
 /// Stops the running process until something wakes it, and gives the machine to
@@ -85,8 +85,13 @@ pub fn wake_waiters() {
 }
 
 /// Hands the machine to the next runnable process, if there is one. Called from
-/// the timer, with the registers the program was interrupted at.
-pub fn preempt(context: Context) -> Option<(Space, Context)> {
+/// the timer, with the registers the program was interrupted at. The address
+/// space and the index of the process that gets the machine come back together:
+/// the caller has to enter the space and resume through `resume_at`, which also
+/// gives the process its own kernel stack. A process resumed without one builds
+/// its system calls on the stack of the process that was interrupted, and the
+/// two of them then run on the same frames.
+pub fn preempt(context: Context) -> Option<(Space, usize)> {
     let me = process::running();
     unsafe {
         (*entry(me)).context = context;
@@ -97,9 +102,7 @@ pub fn preempt(context: Context) -> Option<(Space, Context)> {
     }
     process::set_running(index);
     let process: Process = unsafe { *entry(index) };
-    // The next process's thread pointer goes with it.
-    crate::arch::usermode::set_fs_base(process.fs_base);
-    Some((process.space, process.context))
+    Some((process.space, index))
 }
 
 /// Puts the running process to sleep until `until`, a tick of the clock, and

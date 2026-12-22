@@ -230,12 +230,17 @@ pub extern "C" fn syscall_fast(number: u64, context: *mut crate::arch::Context) 
     let result = crate::kernel::syscall::dispatch(number, context);
     context.rax = result;
     crate::kernel::process::save(context);
-    resume(context)
+    resume_current(context)
 }
 
-/// Continues a program where the kernel left it, in whatever space the caller
-/// has already switched to.
-pub fn resume(context: &crate::arch::Context) -> ! {
+/// Continues the program that is running now where the kernel left it, in
+/// whatever space the caller has already switched to. The kernel stack in the
+/// TSS still belongs to this process, because it is the one that came in.
+///
+/// Running *another* process is `sched::resume_at`, which gives it its own
+/// kernel stack and thread pointer first; there is no other way to do it, so a
+/// process cannot be started on the stack of the one that was interrupted.
+pub fn resume_current(context: &crate::arch::Context) -> ! {
     unsafe { resume_user(context) }
 }
 
