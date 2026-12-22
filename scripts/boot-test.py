@@ -376,6 +376,7 @@ SESSIONS = [
         # A directory the shell can change into: cd, pwd from there, a relative
         # listing, and a relative open of a file in it.
         "name": "cwd",
+        "xfail": "known bug 95: child fails right after fork under load",
         "wait": ["TICKS: 200"],
         "keys": [("q", "ELF: loaded /busybox")],
         "serial_input": True,

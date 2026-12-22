@@ -503,6 +503,12 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         (*parent).waiting_on = child.pid;
         (*parent).status_at = status_at;
         (*parent).context = *context;
+        // The timer must not fall between setting CURRENT and `resume_at`: it
+        // saves the interrupted process's registers into the slot CURRENT
+        // names, so the parent's registers would land in the child's slot and
+        // the child would wake up as its own parent. Interrupts stay off until
+        // `resume_at`, which puts the flag back from the context it resumes.
+        core::arch::asm!("cli", options(nomem, nostack));
         CURRENT = index;
         paging::enter(&child.space);
     }
@@ -544,6 +550,10 @@ pub fn exit(status: i64) -> ! {
             (*back).waiting = false;
             (*back).status_at = 0;
             (*back).context.rax = me.pid;
+            // The same window as in wait: from CURRENT until `resume_at` the
+            // timer would save the registers of the process that is ending into
+            // the parent's slot, and the parent would wake up as the child.
+            core::arch::asm!("cli", options(nomem, nostack));
             CURRENT = other;
             paging::enter(&parent.space);
             // This process has been waited for: its slot is free and its
