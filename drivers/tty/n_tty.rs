@@ -244,6 +244,15 @@ pub fn available() -> bool {
 
 /// Turns the scancodes the keyboard queued into characters.
 pub fn poll() {
+    poll_line();
+    poll_keys();
+}
+
+/// Drains the serial line only. The clock calls this: a byte a person typed has
+/// to be seen even when every program is waiting, and a key has its own
+/// interrupt, so the clock has no business taking one out of the keyboard's
+/// queue before the kernel has reported it.
+pub fn poll_line() {
     // A byte typed on the serial line is a character a program can read, the
     // same as a key. A test that types over the line does not depend on the
     // keyboard controller keeping up with a machine that is busy.
@@ -289,6 +298,10 @@ pub fn poll() {
             }
         }
     }
+}
+
+/// Turns the scancodes the keyboard queued into characters.
+fn poll_keys() {
     while let Some(scancode) = crate::drivers::input::keyboard::pop() {
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         match scancode {
