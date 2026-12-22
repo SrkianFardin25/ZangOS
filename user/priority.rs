@@ -66,6 +66,9 @@ static mut TIMESPEC: [u8; 16] = [0; 16];
 /// manages, which is a number two processes can compare.
 const SPIN: u64 = 100_000;
 const WINDOW_MS: u64 = 400;
+/// What one step of an exit status is worth, in rounds. A status is eight bits
+/// wide, so the count has to be divided before it can be carried in one.
+const SCALE: u64 = 8;
 
 fn print(text: &[u8]) {
     unsafe {
@@ -157,8 +160,11 @@ pub extern "C" fn program_main() -> ! {
             print_number(rounds as i64);
             print(b"\n");
             // The count comes back to the parent in the exit status, which is
-            // how two processes that do not share memory compare a number.
-            syscall1(60, (rounds / 1000).min(255));
+            // how two processes that do not share memory compare a number. An
+            // exit status carries eight bits, so the count is divided by eight:
+            // a thousand rounds would otherwise come back as zero and two
+            // processes that got very different shares would look the same.
+            syscall1(60, (rounds / SCALE).min(255));
         }
 
         // The child that keeps the ordinary priority.
@@ -168,7 +174,7 @@ pub extern "C" fn program_main() -> ! {
             print(b"priority: high rounds ");
             print_number(rounds as i64);
             print(b"\n");
-            syscall1(60, (rounds / 1000).min(255));
+            syscall1(60, (rounds / SCALE).min(255));
         }
 
         // What the caller's own priority is, in the value the call reports.
@@ -186,9 +192,10 @@ pub extern "C" fn program_main() -> ! {
         let mut high_status = 0i32;
         syscall3(61, low as u64, &mut low_status as *mut i32 as u64, 0);
         syscall3(61, high as u64, &mut high_status as *mut i32 as u64, 0);
-        // The number a child exited with is in the top byte of its status.
-        let low_rounds = (low_status >> 8) as u64 * 1000;
-        let high_rounds = (high_status >> 8) as u64 * 1000;
+        // The number a child exited with is in the top byte of its status, in
+        // units of SCALE rounds.
+        let low_rounds = (low_status >> 8) as u64 * SCALE;
+        let high_rounds = (high_status >> 8) as u64 * SCALE;
         if high_rounds > low_rounds * 4 {
             print(b"priority: high got more of the machine\n");
         } else {
