@@ -3,6 +3,13 @@
 //! One slot per process: its address space, the registers it comes back to,
 //! and how it ended. The kernel itself is not a process. What a process is
 //! lives here; who runs next is `kernel::sched`.
+//!
+//! The table itself stays in this one file on purpose. Linux spreads the same
+//! job over `linux-7.3.10/kernel/fork.c` (making a task),
+//! `linux-7.3.10/kernel/exit.c` (ending one) and `linux-7.3.10/kernel/sched/core.c`
+//! (picking the next), but this kernel keeps a fixed array of `MAX` slots with
+//! no allocator, so the slots, the id counter and the current pointer cannot
+//! move away from the code that walks them.
 
 use crate::arch::paging::{self, Space};
 
