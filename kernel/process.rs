@@ -60,6 +60,12 @@ pub(crate) struct Process {
     /// The directory this process is working in, as the id a child entry names
     /// as its parent.
     pub(crate) cwd: u32,
+    /// The identity this process runs as, and the group it belongs to. They
+    /// are what a permission check is made against (linux-7.3.10/fs/namei.c:438,
+    /// `acl_permission_check`, which compares the file's owner with the
+    /// caller's) and what `getuid` reports.
+    pub(crate) uid: u32,
+    pub(crate) gid: u32,
     /// Whether the parent has already been told about this stop. A stop is
     /// news once: a parent that asks again hears nothing new, the way it would
     /// from any other system.
@@ -115,6 +121,8 @@ pub(crate) const EMPTY: Process = Process {
     stopped: false,
     fs_base: 0,
     cwd: crate::fs::ROOT_ID,
+    uid: crate::kernel::syscall::USER_ID as u32,
+    gid: crate::kernel::syscall::GROUP_ID as u32,
     stop_reported: false,
     status: 0,
     waiting: false,
@@ -219,6 +227,42 @@ pub fn start(space: Space) {
         });
         CURRENT = 0;
         NEXT_PID = 2;
+    }
+}
+
+/// The identity the running process runs as, and its group.
+pub fn uid() -> u32 {
+    unsafe { (*entry(running())).uid }
+}
+
+pub fn gid() -> u32 {
+    unsafe { (*entry(running())).gid }
+}
+
+/// Gives the running process a new identity, which only root may do for another
+/// one: `setuid` to an identity the caller does not already have is refused
+/// unless the caller is root (linux-7.3.10/kernel/sys.c, `__sys_setuid`).
+pub fn set_uid(uid: u32) -> bool {
+    unsafe {
+        let process = entry(running());
+        if (*process).uid == 0 || (*process).uid == uid {
+            (*process).uid = uid;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+pub fn set_gid(gid: u32) -> bool {
+    unsafe {
+        let process = entry(running());
+        if (*process).uid == 0 || (*process).gid == gid {
+            (*process).gid = gid;
+            true
+        } else {
+            false
+        }
     }
 }
 

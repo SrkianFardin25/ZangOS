@@ -11,7 +11,7 @@ pub(crate) const SUPERBLOCK_LBA: u32 = 1153;
 
 /// The directory takes four sectors; the first one holds the magic and the
 /// count, and the rest hold the entries.
-pub(crate) const DIRECTORY_SECTORS: u32 = 4;
+pub(crate) const DIRECTORY_SECTORS: u32 = 6;
 
 pub(crate) const MAGIC: &[u8; 4] = b"ZFS1";
 
@@ -67,6 +67,24 @@ pub fn mount() -> Result<usize, &'static str> {
                 superblock[base + NAME_SIZE + 13],
                 superblock[base + NAME_SIZE + 14],
                 superblock[base + NAME_SIZE + 15],
+            ]);
+            file.mode = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 16],
+                superblock[base + NAME_SIZE + 17],
+                superblock[base + NAME_SIZE + 18],
+                superblock[base + NAME_SIZE + 19],
+            ]);
+            file.uid = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 20],
+                superblock[base + NAME_SIZE + 21],
+                superblock[base + NAME_SIZE + 22],
+                superblock[base + NAME_SIZE + 23],
+            ]);
+            file.gid = u32::from_le_bytes([
+                superblock[base + NAME_SIZE + 24],
+                superblock[base + NAME_SIZE + 25],
+                superblock[base + NAME_SIZE + 26],
+                superblock[base + NAME_SIZE + 27],
             ]);
             let files = core::ptr::addr_of_mut!(FILES) as *mut File;
             files.add(index).write(file);
@@ -184,6 +202,12 @@ pub(crate) fn save_directory() -> Result<(), &'static str> {
             .copy_from_slice(&file.parent.to_le_bytes());
         superblock[base + NAME_SIZE + 12..base + NAME_SIZE + 16]
             .copy_from_slice(&file.kind.to_le_bytes());
+        superblock[base + NAME_SIZE + 16..base + NAME_SIZE + 20]
+            .copy_from_slice(&file.mode.to_le_bytes());
+        superblock[base + NAME_SIZE + 20..base + NAME_SIZE + 24]
+            .copy_from_slice(&file.uid.to_le_bytes());
+        superblock[base + NAME_SIZE + 24..base + NAME_SIZE + 28]
+            .copy_from_slice(&file.gid.to_le_bytes());
     }
     for sector_index in 0..DIRECTORY_SECTORS {
         let at = sector_index as usize * disk::SECTOR_SIZE;

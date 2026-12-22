@@ -20,16 +20,27 @@ PT_LOAD = 1
 FS_LBA = 1153
 FS_MAGIC = b"ZFS1"
 NAME = 16
-ENTRY = 32  # name, first sector, size, parent directory, kind
+ENTRY = 48  # name, first sector, size, parent directory, kind, mode, uid, gid, spare
 ROOT = 0xFFFFFFFF  # the parent of everything at the top
 KIND_FILE = 0
 KIND_DIRECTORY = 1
 KIND_SYMLINK = 2
-# The directory is four sectors: room for every entry the kernel can hold
-# (MAX_FILES is 48: 8 + 48 * 32 = 1544 bytes, inside the 2048 of four sectors)
+# Every entry carries a mode and an owner, the way an inode does on Linux
+# (include/linux/fs.h, struct inode: i_mode, i_uid, i_gid). The files on the
+# image belong to the one identity this system runs its programs as, which is
+# the identity the kernel reports for a process: a file the image carries is
+# readable and writable by it, and a program it carries can be run by it.
+MODE_FILE = 0o100644
+MODE_PROGRAM = 0o100755
+MODE_DIRECTORY = 0o040755
+MODE_SYMLINK = 0o120777
+OWNER = 1000
+GROUP = 1000
+# The directory is six sectors: room for every entry the kernel can hold
+# (MAX_FILES is 48: 8 + 48 * 48 = 2312 bytes, inside the 3072 of six sectors)
 # and for the ones a session makes while it runs. The kernel keeps the same
 # number in fs/mod.rs.
-DIRECTORY_SECTORS = 4
+DIRECTORY_SECTORS = 6
 DIRECTORY_BYTES = DIRECTORY_SECTORS * SECTOR
 # Sectors after the last file that belong to no file, for files a program
 # creates while the system is running.
@@ -95,6 +106,19 @@ def add_filesystem(image: bytearray) -> int:
         directory[base + NAME + 4 : base + NAME + 8] = len(contents).to_bytes(4, "little")
         directory[base + NAME + 8 : base + NAME + 12] = parent.to_bytes(4, "little")
         directory[base + NAME + 12 : base + NAME + 16] = kind.to_bytes(4, "little")
+        if kind == KIND_DIRECTORY:
+            mode = MODE_DIRECTORY
+        elif kind == KIND_SYMLINK:
+            mode = MODE_SYMLINK
+        elif contents[:4] == b"\x7fELF":
+            # A program is a file someone may run, so it carries the bit that
+            # says so; a data file does not.
+            mode = MODE_PROGRAM
+        else:
+            mode = MODE_FILE
+        directory[base + NAME + 16 : base + NAME + 20] = mode.to_bytes(4, "little")
+        directory[base + NAME + 20 : base + NAME + 24] = OWNER.to_bytes(4, "little")
+        directory[base + NAME + 24 : base + NAME + 28] = GROUP.to_bytes(4, "little")
 
     image.extend(directory)
     for name, contents, _parent, kind in entries:

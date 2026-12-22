@@ -6,7 +6,7 @@
 
 #[allow(unused_imports)]
 use crate::kernel::syscall::{
-    c_string, resolve_path, EIO, ENOENT, ENOEXEC, ENOMEM, HEAP_START, MMAP_END, MMAP_START,
+    c_string, resolve_path, EACCES, EIO, ENOENT, ENOEXEC, ENOMEM, HEAP_START, MMAP_END, MMAP_START,
 };
 
 /// Replaces the running program with the one at `path`, and enters it. This
@@ -40,6 +40,22 @@ pub(crate) fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         crate::lib::print_line(&format_args!("EXEC: no program called {}", full));
         return ENOENT as u64;
     };
+    // A program may only run a file whose mode says it can be run, the check
+    // Linux makes before it reads the first byte of the image
+    // (linux-7.3.10/fs/exec.c, `do_open_execat`: `inode_permission(...,
+    // MAY_EXEC)`).
+    if !crate::fs::may(
+        index,
+        crate::fs::MAY_EXEC,
+        crate::kernel::process::uid(),
+        crate::kernel::process::gid(),
+    ) {
+        crate::lib::print_line(&format_args!(
+            "EXEC: {} is not a program this user may run",
+            full
+        ));
+        return crate::kernel::syscall::EACCES as u64;
+    }
     let mut list: [&str; 8] = [""; 8];
     for (slot, argument) in arguments.iter().take(count).enumerate() {
         list[slot] = core::str::from_utf8(argument).unwrap_or("");

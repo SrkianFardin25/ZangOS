@@ -14,7 +14,8 @@ pub mod select;
 pub mod superblock;
 
 pub use inode::{
-    contents, count, create, find, find_in, get, path, path_of, read_all, read_at, remove, rename,
-    resolve, resolve_in, symlink, truncate, write, KIND_DIRECTORY, ROOT_ID, ROOT_INDEX,
+    contents, count, create, find, find_in, get, may, path, path_of, read_all, read_at, remove,
+    rename, resolve, resolve_in, set_mode, set_owner, symlink, truncate, write, KIND_DIRECTORY,
+    MAY_EXEC, MAY_READ, MAY_WRITE, ROOT_ID, ROOT_INDEX,
 };
 pub use superblock::mount;

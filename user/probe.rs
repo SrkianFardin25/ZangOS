@@ -113,7 +113,9 @@ pub extern "C" fn program_main() -> ! {
         let stat = core::ptr::addr_of_mut!(STAT) as *mut u8;
         let result = syscall3(5, fd as u64, stat as u64, 0);
         let size = u64::from_le_bytes(*(stat.add(48) as *const [u8; 8]));
-        let mode = u64::from_le_bytes(*(stat.add(24) as *const [u8; 8]));
+        // st_mode is four bytes at 24; the four bytes after it are st_uid, so a
+        // wider read would report the owner as part of the mode.
+        let mode = u32::from_le_bytes(*(stat.add(24) as *const [u8; 4])) as u64;
         write(b"probe: fstat ");
         write_number(result as u64);
         write(b" size ");
