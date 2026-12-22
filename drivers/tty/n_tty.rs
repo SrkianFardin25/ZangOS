@@ -202,6 +202,24 @@ pub fn poll() {
                 push(b'\n');
                 console.complete = true;
             }
+            // The two characters a terminal acts on instead of handing them
+            // to the program, whichever way they arrive. Linux checks them in
+            // the receive path for every byte, not only for a key
+            // (linux-7.3.10/drivers/tty/n_tty.c:1330, n_tty_receive_char_special:
+            // INTR_CHAR raises SIGINT, SUSP_CHAR raises SIGTSTP, and :1044,
+            // __isig, sends it to the terminal's foreground process group).
+            0x03 => {
+                console.interrupt = true;
+                if console.echo {
+                    write(b"^C\n");
+                }
+            }
+            0x1a => {
+                console.stop = true;
+                if console.echo {
+                    write(b"^Z\n");
+                }
+            }
             _ => {
                 push(byte);
                 if console.echo {

@@ -283,6 +283,23 @@ SESSIONS = [
         ],
     },
     {
+        # The same interrupt, typed on the serial line instead of the keyboard:
+        # the line discipline acts on the character itself, whichever way it
+        # arrives (linux-7.3.10/drivers/tty/n_tty.c:1330).
+        "name": "interrupt-serial",
+        "wait": ["TICKS: 200"],
+        "keys": [("h", "ELF: loaded /plain")],
+        "serial_input": True,
+        "type": ["ctrl-c"],
+        "expect": [
+            "plain: waiting with no handler",
+            "SIGNAL: interrupt, process 1 ends",
+        ],
+        "absent": [
+            "unknown number",
+        ],
+    },
+    {
         # No handler installed, so the interrupt's default action has to end the
         # program and leave the status a signal would.
         "name": "interrupt",
