@@ -4,6 +4,10 @@
 //! it in `fs/binfmt_elf.c`.
 
 pub mod binfmt_elf;
+pub mod exec;
+pub mod file;
+pub mod ioctl;
+pub mod select;
 
 use crate::drivers::ata::disk;
 
