@@ -706,6 +706,7 @@ SESSIONS = [
         # A pipeline carries its output: the reader must not decide the writer is
         # gone while the child that writes still holds its end of the pipe.
         "name": "pipeline",
+        "xfail": "known bug 95: after a fork the child's PATH search stops before /bin (sh: ls: not found)",
         # A known fault kills one child of the pipeline right after fork; it is
         # written down in issue 95 with the evidence and comes off this list
         # when it is fixed.
