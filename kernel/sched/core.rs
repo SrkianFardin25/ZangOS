@@ -58,8 +58,9 @@ pub fn block_on(context: &Context, waiting_on: u64) -> ! {
         if let Some(index) = next_runnable(process::running()) {
             unsafe {
                 // The switch is one step: no timer between choosing the next
-                // process and giving it the machine, or its registers land in
-                // the slot of the process that is being put to sleep.
+                // process and `resume_at`, or the registers of the process that
+                // is being put aside are saved into the slot just handed to the
+                // next one, and it wakes up with the wrong registers.
                 core::arch::asm!("cli", options(nomem, nostack));
                 process::set_running(index);
                 let next = *entry(index);
@@ -124,8 +125,9 @@ pub fn sleep(context: &Context, until: u64) -> ! {
         if let Some(index) = next_runnable(process::running()) {
             unsafe {
                 // The switch is one step: no timer between choosing the next
-                // process and giving it the machine, or its registers land in
-                // the slot of the process that is being put to sleep.
+                // process and `resume_at`, or the registers of the process that
+                // is being put aside are saved into the slot just handed to the
+                // next one, and it wakes up with the wrong registers.
                 core::arch::asm!("cli", options(nomem, nostack));
                 process::set_running(index);
                 let next = *entry(index);
