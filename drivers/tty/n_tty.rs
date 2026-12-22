@@ -36,6 +36,13 @@ pub(crate) struct Console {
     pub(crate) control: bool,
     pub(crate) interrupt: bool,
     pub(crate) stop: bool,
+    /// The group the terminal's interrupt and stop are for: its foreground
+    /// group. A terminal signals a group, not one process
+    /// (linux-7.3.10/drivers/tty/n_tty.c:1044, `__isig`).
+    pub(crate) foreground: u64,
+    /// The group a pending interrupt or stop was typed for, or zero when
+    /// nothing is pending.
+    pub(crate) signal_group: u64,
     /// Where the parser of the program's output is: between sequences, after an
     /// escape, inside a control sequence, or waiting out one more byte of a
     /// two-byte escape.
@@ -57,6 +64,8 @@ static mut CONSOLE: Console = Console {
     control: false,
     interrupt: false,
     stop: false,
+    foreground: 1,
+    signal_group: 0,
     escape: GROUND,
     parameters: [-1; 4],
     parameter_count: 0,
@@ -121,7 +130,13 @@ pub fn stop_now(context: &mut crate::arch::Context) {
     if !console.stop {
         return;
     }
+    if console.signal_group != 0 && console.signal_group != crate::kernel::process::pgid() {
+        return;
+    }
     console.stop = false;
+    if let Some((1, _)) = crate::kernel::signal::handler(SIGNAL_STOP) {
+        return;
+    }
     if let Some((handler, restorer)) = crate::kernel::signal::handler(SIGNAL_STOP) {
         crate::lib::print_line(&format_args!(
             "SIGNAL: stop, calling the handler in process {}",
@@ -148,13 +163,25 @@ pub fn stop_now(context: &mut crate::arch::Context) {
 pub fn interrupt_now(context: &mut crate::arch::Context) {
     poll();
     let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+    // The group is zero once the signal has been handed to it: a process that
+    // was not ended is one that installed a handler, and the handler is called
+    // here, at its next system call.
     if !console.interrupt {
+        return;
+    }
+    if console.signal_group != 0 && console.signal_group != crate::kernel::process::pgid() {
         return;
     }
     console.interrupt = false;
     // A program that asked to be called gets called: the handler runs on the
     // program's own stack, and the code the kernel puts under its return
     // address brings the program back to where it was interrupted.
+    // SIG_IGN is the value 1: the program said it does not want this signal,
+    // and Linux drops it instead of running code at address one
+    // (linux-7.3.10/kernel/signal.c, `sig_handler_ignored`).
+    if let Some((1, _)) = crate::kernel::signal::handler(SIGNAL_INTERRUPT) {
+        return;
+    }
     if let Some((handler, restorer)) = crate::kernel::signal::handler(SIGNAL_INTERRUPT) {
         crate::lib::print_line(&format_args!(
             "SIGNAL: interrupt, calling the handler in process {}",
@@ -174,6 +201,38 @@ pub fn interrupt_now(context: &mut crate::arch::Context) {
         crate::kernel::process::current()
     ));
     crate::kernel::exit::exit(130)
+}
+
+/// The group the terminal signals, which is what a shell sets with TIOCSPGRP
+/// when it starts a job.
+pub fn foreground() -> u64 {
+    unsafe { (*core::ptr::addr_of!(CONSOLE)).foreground }
+}
+
+/// Makes a group the terminal's foreground group: the interrupt and the stop a
+/// person types are for it from now on.
+pub fn set_foreground(group: u64) {
+    unsafe {
+        (*core::ptr::addr_of_mut!(CONSOLE)).foreground = group;
+    }
+}
+
+/// Drains the line and hands a signal that was typed to the group it was typed
+/// for. Linux's driver receives input on an interrupt and its line discipline
+/// signals the foreground group from there (`n_tty_receive_char_special`,
+/// linux-7.3.10/drivers/tty/n_tty.c:1330, and `__isig`, :1044); a machine whose
+/// port is polled does the same work on the clock, so a program that is waiting
+/// for a byte can still be interrupted.
+pub fn deliver(from_program: bool) {
+    let console = state();
+    if console.signal_group == 0 {
+        return;
+    }
+    let group = console.signal_group;
+    let interrupt = console.interrupt;
+    let stop = console.stop;
+    console.signal_group = 0;
+    crate::kernel::process::signal_group(group, interrupt, stop, from_program);
 }
 
 /// Whether a program can read something right now without waiting.
@@ -210,12 +269,14 @@ pub fn poll() {
             // __isig, sends it to the terminal's foreground process group).
             0x03 => {
                 console.interrupt = true;
+                console.signal_group = console.foreground;
                 if console.echo {
                     write(b"^C\n");
                 }
             }
             0x1a => {
                 console.stop = true;
+                console.signal_group = console.foreground;
                 if console.echo {
                     write(b"^Z\n");
                 }
@@ -240,6 +301,7 @@ pub fn poll() {
             // interrupt: neither character is handed to the program.
             Z if console.control => {
                 console.stop = true;
+                console.signal_group = console.foreground;
                 if console.echo {
                     write(b"^Z\n");
                 }
@@ -248,6 +310,7 @@ pub fn poll() {
             // to the program, it signals the job in front of it.
             C if console.control => {
                 console.interrupt = true;
+                console.signal_group = console.foreground;
                 if console.echo {
                     write(b"^C\n");
                 }

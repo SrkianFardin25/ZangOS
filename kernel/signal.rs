@@ -24,6 +24,22 @@ pub fn handler(signal: u64) -> Option<(u64, u64)> {
     }
 }
 
+/// The handler a process in a slot installed, for the callers that deliver a
+/// signal to a process that is not the one running now.
+pub fn handler_of(index: usize, signal: u64) -> Option<(u64, u64)> {
+    if !(1..=64).contains(&signal) {
+        return None;
+    }
+    let process = unsafe { &*entry(index) };
+    if process.handlers[signal as usize] == 0 {
+        return None;
+    }
+    Some((
+        process.handlers[signal as usize],
+        process.restorers[signal as usize],
+    ))
+}
+
 /// Records the handler a program installed for a signal, the way Linux's
 /// `do_sigaction` (kernel/signal.c) does: a signal number out of range, or one
 /// that cannot be caught at all (SIGKILL, SIGSTOP), is refused with EINVAL.

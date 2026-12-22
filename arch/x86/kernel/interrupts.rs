@@ -287,6 +287,12 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
     match vector {
         32 => {
             crate::arch::timer::tick();
+            // The line is drained here as well as at a program's system call:
+            // a program that is waiting for a byte, and a shell waiting for a
+            // child, still have to hear the interrupt a person typed. What the
+            // interrupt does is left to the scheduler's own loop, which runs in
+            // a process's context rather than in this one.
+            crate::drivers::tty::n_tty::poll();
             // The clock is where a sleep ends: a process that asked to be
             // woken at a moment that has come is woken here.
             crate::kernel::sched::wake_due(crate::arch::timer::ticks());

@@ -41,15 +41,26 @@ pub(crate) fn ioctl(fd: u64, request: u64, argument: *mut u8) -> i64 {
             crate::drivers::tty::n_tty::set_mode(local & ICANON != 0, local & ECHO != 0);
             0
         }
+        // The terminal's foreground group: what a shell sets when it starts a
+        // job, and what the line discipline signals when a person types the
+        // interrupt. Linux keeps it in the tty (`tty_jobctrl` in
+        // drivers/tty/tty_jobctrl.c, TIOCSPGRP and TIOCGPGRP).
         TIOCGPGRP => {
             put_bytes(
                 argument,
                 0,
-                &(crate::kernel::process::current() as u32).to_le_bytes(),
+                &(crate::drivers::tty::n_tty::foreground() as u32).to_le_bytes(),
             );
             0
         }
-        TIOCSPGRP => 0,
+        TIOCSPGRP => {
+            let group = get_word(argument, 0) as u64;
+            if group == 0 {
+                return EINVAL;
+            }
+            crate::drivers::tty::n_tty::set_foreground(group);
+            0
+        }
         TIOCGWINSZ => {
             // 24 rows of 80 columns, in characters and in pixels.
             for (index, value) in [24u16, 80, 640, 480].iter().enumerate() {
