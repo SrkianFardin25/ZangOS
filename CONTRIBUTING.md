@@ -22,7 +22,7 @@ Checked on 2026-12-22 with rustc 1.100.1 and QEMU 6.2: every command below ran o
 ./x build        # the kernel: cargo build --release --target x86_64-unknown-none
 ./x image        # the kernel, the test programs and busybox, packed into zangos.img
 ./x run          # build the image, then boot it in QEMU with the serial port on this terminal
-./x test         # build the image, then the boot test: 35 QEMU sessions, about twelve minutes
+./x test         # build the image, then the boot test: 39 QEMU sessions, about twelve minutes
 ./x fmt --check  # the format check CI runs first
 ./x clippy       # warnings are errors here, as they are in CI
 ```

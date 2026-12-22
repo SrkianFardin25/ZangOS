@@ -19,34 +19,37 @@ serial port and reads a key from the PS/2 keyboard.
 **Exit:** `./x test` boots the image in QEMU, sees the banner, types a key, and sees the kernel
 report it. **Reached 2026-12-20.**
 
-## M2 — Interrupts and our own clock
+## M2 — Interrupts and our own clock — done
 
 The IDT, the 8259 PIC remapped, a timer interrupt on the PIT, and a keyboard interrupt instead of
 polling. Fault handlers that report a fault instead of triple-faulting the machine.
 
 **Exit:** the kernel ticks, the boot test sees the tick counter advance, and a deliberate fault is
-reported with its vector and error code.
+reported with its vector and error code. **Reached 2026-12-20.**
 
-## M3 — A filesystem and an ELF loader
+## M3 — A filesystem and an ELF loader — done
 
 A virtio-blk or ATA driver, a read-only filesystem, an ELF64 loader, and an initramfs.
 
-**Exit:** the kernel loads a program image from disk and jumps to it.
+**Exit:** the kernel loads a program image from disk and jumps to it. **Reached 2026-12-20.** No
+initramfs was needed: the filesystem on the disk holds the programs.
 
-## M4 — User mode and the first Linux binary
+## M4 — User mode and the first Linux binary — done
 
 The ring 3 transition, a system-call entry path, and the core system calls a small program needs
 (`write`, `exit`, `mmap`, `brk`, `read`, `openat` and their close relatives).
 
 **Exit:** a statically linked Linux `hello` program runs in ring 3 and its output reaches the
-console.
+console. **Reached 2026-12-20.**
 
-## M5 — Processes and a shell
+## M5 — Processes and a shell — done
 
 Scheduling, `fork`/`exec`/`wait`, signals, pipes, and enough of a filesystem for a shell and a
 handful of coreutils.
 
-**Exit:** a shell runs from disk, in separate processes, over pipes.
+**Exit:** a shell runs from disk, in separate processes, over pipes. **Reached 2026-12-21.** The
+signals in this milestone are the two the keyboard raises; a handler in a program is not delivered
+yet, and README.md says so.
 
 ## M6 — Dynamic binaries
 
@@ -60,6 +63,13 @@ A benchmark harness that boots both systems on the same machine and publishes bo
 system-call latency side by side, with the method and the raw numbers in the repository.
 
 **Exit:** published numbers, reproducible from a clean clone.
+
+## Where the work stands area by area
+
+`Documentation/os-map.md` holds the current state of every area: what Linux keeps
+there, what we have there, what is missing, the next step and what it depends on,
+with the dependency order to work in. This file says what a milestone promises;
+the map says what is left inside each one.
 
 ## Later
 

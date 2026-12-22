@@ -41,20 +41,22 @@ What works today, checked on every push by `./x test`:
   enters it in ring 3. The program is a real Linux executable, built for Linux with the Linux
   system-call ABI.
 
-What works today, each proved by a boot session: 60 system calls; processes with fork, exec and a
+What works today, each proved by a boot session: 64 system calls; processes with fork, exec and a
 scheduler; a filesystem that can be written (files that grow, directories, `unlink`, `rename`,
 symlinks); a console that carries out a line editor's escape sequences; and busybox, whose applets
 and `sh` run from the disk.
 
 What is not built yet, and what the tests do not claim:
 
-- **Signals are installed but not delivered.** `sigaction` keeps a handler for the first seven
-  signals and ignores the rest while still reporting success, `rt_sigprocmask` does nothing, and
-  nothing raises a signal. Ctrl-C and Ctrl-Z with `fg` are not there, so a program cannot be
-  interrupted from the keyboard yet.
-- **A pipe can be made, but a pipeline does not carry its output.** The ends a child inherits when
-  it forks are not counted, so a reader decides too early that the writer is gone: `ls /docs | cat`
-  runs both programs and prints nothing.
+- **A signal from the keyboard reaches the program in front of the terminal, and nothing else
+  does.** Ctrl-C ends it and Ctrl-Z stops it: the line discipline raises those two and the kernel
+  acts on them (`drivers/tty/n_tty.rs`). `sigaction` keeps a handler and no signal is delivered to
+  it, `rt_sigprocmask` does nothing, and there is no `kill`. There are no process groups or
+  sessions either, so `fg`, `bg` and a Ctrl-C that reaches a whole pipeline are not there.
+- **A pipeline carries its output, and job control does not exist.** A child counts the pipe ends
+  it inherits (`kernel/fork.rs`), so a reader no longer decides the writer is gone too early and the
+  `pipeline` session sees the bytes arrive. What is missing is the rest of a shell's job control:
+  no process groups, no `tcsetpgrp`, no `&` followed by `fg`.
 - **`mmap` reports success without doing what it was asked.** It takes a length and hands back a
   bump-allocated address inside a 2 MiB region (0xA00000..0xC00000). The address, the protection,
   the flags, the descriptor and the offset are ignored, so a program that asks for `MAP_FIXED` or

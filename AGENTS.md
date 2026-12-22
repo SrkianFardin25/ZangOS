@@ -65,13 +65,29 @@ public. Nothing is described as working before the test shows it.
 Do what was asked, and nothing else. An idea that is not in the task goes in `ROADMAP.md`, not into
 the change.
 
-## 9. Two folders that are ours, and the empty ones
+## 10. Folders that are ours, and the ones that hold no code yet
 
 `user/` holds our test programs (the small Linux binaries the boot test runs). It
 is not a folder Linux has: it is ours, and it stays.
 
-The top-level folders are named after Linux's own tree. The ones this kernel has
-no code for yet (`block/`, `certs/`, `crypto/`, `io_uring/`, `ipc/`, `net/`,
-`rust/`, `samples/`, `security/`, `sound/`, `tools/`, `usr/`, `virt/`) are empty
-on purpose: they mark where that code will go. Git does not track an empty
-folder, so each holds a `.gitkeep` file for no other reason.
+Every other folder is named after the one Linux keeps that code in, and
+`Documentation/where-code-goes.md` says which file belongs where. A folder this
+kernel has no code for yet is not empty and not a `.gitkeep`: it holds a
+`README.md` that says what Linux keeps there and what will land in it. 184
+folders exist today; 26 hold code and 158 hold only that README.
+
+## 11. The tree is checked before every pull request
+
+Two commands, run on the branch, before the pull request goes up:
+
+```sh
+python3 scripts/tree-check.py --files
+python3 scripts/tree-check.py --strict
+```
+
+The first says how many of our files sit at the path Linux keeps them at, and
+how many are somewhere else. The second says whether each file's job matches the
+Linux file it is named after. `wrong place 0` is the pass mark; a file that is
+deliberately ours (`user/`, `scripts/`, the image builder) is listed as ours by
+design, not as a failure. The counts in the pull request body are the output of
+these two commands, not a memory of the last run.
