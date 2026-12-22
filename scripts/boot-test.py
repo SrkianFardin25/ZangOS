@@ -61,6 +61,8 @@ SESSIONS = [
             "probe: heap now at 8392704",
             "probe: fstat 0 size 59 mode 33188",
             "probe: mmap 10485760",
+            "probe: last mmap page 12574720",
+            "probe: read after the pool 0",
             "probe: uid 1000",
             "probe: uname 0 Linux",
             "probe: tid 1",

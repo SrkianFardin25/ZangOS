@@ -135,6 +135,26 @@ pub extern "C" fn program_main() -> ! {
         write_number(mapped as u64);
         write(b"\n");
 
+        // The pool has a margin at the end of the window, so a program that
+        // touches the page after the last one it was given touches its own
+        // window and not the kernel's memory past it. Fill the pool, then read
+        // the page after it.
+        let mut last = 0u64;
+        loop {
+            let page = syscall6(9, [0, 4096, 3, 0x22, u64::MAX, 0]);
+            if page < 0 {
+                break;
+            }
+            last = page as u64;
+        }
+        write(b"probe: last mmap page ");
+        write_number(last);
+        write(b"\n");
+        let past = core::ptr::read_volatile((last + 4096) as *const u8);
+        write(b"probe: read after the pool ");
+        write_number(past as u64);
+        write(b"\n");
+
         syscall3(3, fd as u64, 0, 0);
 
         let heap = syscall3(12, 0, 0, 0);
