@@ -43,6 +43,11 @@ pub(crate) struct Process {
     pub(crate) used: bool,
     pub(crate) pid: u64,
     pub(crate) parent: u64,
+    /// The group this process belongs to. A terminal sends its interrupt to a
+    /// group, not to one process (linux-7.3.10/drivers/tty/n_tty.c:1044,
+    /// `__isig`, which signals `tty_get_pgrp(tty)`), so a pipeline is ended as
+    /// a whole instead of one program at a time.
+    pub(crate) pgid: u64,
     pub(crate) exited: bool,
     /// A process the terminal stopped. It keeps its memory and its place; it
     /// just does not get the machine until it is continued.
@@ -105,6 +110,7 @@ pub(crate) const EMPTY: Process = Process {
     used: false,
     pid: 0,
     parent: 0,
+    pgid: 0,
     exited: false,
     stopped: false,
     fs_base: 0,
@@ -204,6 +210,7 @@ pub fn start(space: Space) {
             used: true,
             pid: 1,
             parent: 0,
+            pgid: 1,
             space,
             fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
             heap_top: crate::kernel::syscall::HEAP_START,
@@ -217,6 +224,166 @@ pub fn start(space: Space) {
 
 pub fn current() -> u64 {
     unsafe { (*entry(running())).pid }
+}
+
+/// The group the running process belongs to.
+pub fn pgid() -> u64 {
+    unsafe { (*entry(running())).pgid }
+}
+
+/// The processes a pid names the way `kill` names them: a positive pid is one
+/// process, zero is the caller's group, and a negative pid is the group
+/// `-pid` (linux-7.3.10/kernel/signal.c, `kill_pid_info`, which turns each of
+/// those into the same question about a group).
+pub fn targets(pid: i64) -> [bool; MAX] {
+    let mut mask = [false; MAX];
+    let mine = pgid();
+    for (index, slot) in mask.iter_mut().enumerate() {
+        let process = unsafe { *entry(index) };
+        if !process.used || process.exited {
+            continue;
+        }
+        *slot = if pid > 0 {
+            process.pid == pid as u64
+        } else if pid == 0 {
+            process.pgid == mine
+        } else {
+            process.pgid == (-pid) as u64
+        };
+    }
+    mask
+}
+
+/// Ends a process that is not the one running now, the way a signal with a
+/// default action does, and lets a parent that is waiting for it know. The
+/// process's ends go back to the pipes they were on, so a reader does not wait
+/// for a writer that is already gone.
+pub fn end_at(index: usize, status: i64) {
+    let me = unsafe { *entry(index) };
+    if me.exited {
+        return;
+    }
+    for end in me.fds.iter() {
+        crate::kernel::syscall::pipe_drop(end);
+    }
+    unsafe {
+        (*entry(index)).exited = true;
+        (*entry(index)).status = status;
+    }
+    for other in 0..MAX {
+        let parent = unsafe { *entry(other) };
+        if !parent.used || parent.pid != me.parent || !parent.waiting {
+            continue;
+        }
+        if parent.waiting_on != me.pid {
+            continue;
+        }
+        unsafe {
+            if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
+                let at = paging::physical(&parent.space, parent.status_at);
+                core::ptr::write_volatile(at as *mut i32, ((status as i32) & 0xff) << 8);
+            }
+            let back = entry(other);
+            (*back).waiting = false;
+            (*back).status_at = 0;
+            (*back).context.rax = me.pid;
+        }
+    }
+}
+
+/// Stops a process that is not the one running now, and tells a parent waiting
+/// for it, the way a stop from the terminal does.
+pub fn stop_at(index: usize, status: i64) {
+    let me = unsafe { *entry(index) };
+    if me.exited || me.stopped {
+        return;
+    }
+    unsafe {
+        (*entry(index)).stopped = true;
+        (*entry(index)).status = status;
+    }
+    for other in 0..MAX {
+        let parent = unsafe { *entry(other) };
+        if !parent.used || parent.pid != me.parent || !parent.waiting {
+            continue;
+        }
+        if parent.waiting_on != me.pid {
+            continue;
+        }
+        unsafe {
+            if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
+                let at = paging::physical(&parent.space, parent.status_at);
+                core::ptr::write_volatile(at as *mut i32, status as i32);
+            }
+            let back = entry(other);
+            (*back).waiting = false;
+            (*back).status_at = 0;
+            (*back).context.rax = me.pid;
+        }
+    }
+}
+
+/// Delivers a signal typed at the terminal to every process in the group it
+/// was typed for, except the one running now: that one is on its way back into
+/// its program and the terminal stops it at its own system call. Linux sends
+/// the interrupt to the terminal's foreground group, not to one process
+/// (linux-7.3.10/drivers/tty/n_tty.c:1044, `__isig`).
+pub fn signal_group(group: u64, interrupt: bool, stop: bool, from_program: bool) {
+    if !interrupt && !stop {
+        return;
+    }
+    let me = running();
+    for index in 0..MAX {
+        // The process the interrupt caught in its own program is left to the
+        // path that runs it: the kernel is about to return into it and the
+        // terminal stops it there, with its handler if it has one. A process
+        // that was in the kernel, blocked on a pipe or a key, has no such way
+        // back, so it is ended here.
+        if index == me && from_program {
+            continue;
+        }
+        let process = unsafe { *entry(index) };
+        if !process.used || process.exited || process.pgid != group {
+            continue;
+        }
+        // A program that installed a handler is left to the path that runs it,
+        // and one that said SIG_IGN (the value 1) is not signalled at all: only
+        // the default action ends a process from here.
+        let signal = if interrupt { 2 } else { 20 };
+        if crate::kernel::signal::handler_of(index, signal).is_some() {
+            continue;
+        }
+        if interrupt {
+            crate::lib::print_line(&format_args!(
+                "SIGNAL: interrupt, process {} ends",
+                process.pid
+            ));
+            end_at(index, 130);
+        } else {
+            crate::lib::print_line(&format_args!("SIGNAL: stop, process {} stops", process.pid));
+            stop_at(index, (20 << 8) | 0x7f);
+        }
+    }
+}
+
+/// The pid of the process in a slot, for the callers that walk a mask.
+pub fn pid_at(index: usize) -> u64 {
+    unsafe { (*entry(index)).pid }
+}
+
+/// Puts a process into a group, the way `setpgid` does: the pid 0 means the
+/// caller and the group 0 means the target's own pid.
+pub fn set_pgid(pid: u64, group: u64) -> bool {
+    let target = if pid == 0 { current() } else { pid };
+    let group = if group == 0 { target } else { group };
+    for index in 0..MAX {
+        let process = entry(index);
+        if unsafe { (*process).used && !(*process).exited && (*process).pid == target } {
+            unsafe { (*process).pgid = group };
+            return true;
+        }
+    }
+    false
 }
 
 /// The pid of the process that started this one, which is what getppid answers.

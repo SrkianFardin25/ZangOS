@@ -43,6 +43,8 @@ pub(crate) const GROUP_ID: u64 = 1000;
 pub(crate) const EAGAIN: i64 = -11;
 pub(crate) const EINVAL: i64 = -22;
 pub(crate) const EINTR: i64 = -4;
+/// No such process: what a group or pid that is not there answers.
+pub(crate) const ESRCH: i64 = -3;
 pub(crate) const ECHILD: i64 = -10;
 pub(crate) const ENOTTY: i64 = -25;
 pub(crate) const ENOTDIR: i64 = -20;
@@ -130,10 +132,17 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         }
         SYS_FCNTL => fcntl(first, second, third) as u64,
         SYS_GETPPID => crate::kernel::process::parent_pid(),
-        // One process group, the one this process is in. A shell that believes
-        // it is in the background stops itself before every read, so the answer
-        // here decides whether a prompt ever comes back.
-        SYS_SETPGID => 0,
+        // A shell that believes it is in the background stops itself before
+        // every read, so the answer here decides whether a prompt ever comes
+        // back. The group is recorded, not ignored: the terminal sends its
+        // interrupt to a group (drivers/tty/n_tty.c:1044, `__isig`).
+        SYS_SETPGID => {
+            if crate::kernel::process::set_pgid(first, second) {
+                0
+            } else {
+                ESRCH as u64
+            }
+        }
         // A program that finds it is not root drops to its own user, which is
         // the one it already is. Any other identity is not one this machine
         // has, and the answer is that it may not.
@@ -151,16 +160,30 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
                 EPERM as u64
             }
         }
-        SYS_GETPGRP | SYS_GETPGID | SYS_GETSID => crate::kernel::process::current(),
-        // Signals are not delivered yet; a program that sends one to itself is
-        // not stopped by it.
-        // A continue is the one signal that does something: it gives a stopped
-        // process the machine back.
+        SYS_GETPGRP | SYS_GETPGID => crate::kernel::process::pgid(),
+        SYS_GETSID => crate::kernel::process::current(),
+        // The pid a program gives `kill` names a process, its own group or a
+        // group, the way Linux reads it. A continue is the one signal this
+        // kernel acts on: it gives a stopped process the machine back. The
+        // others are accepted and not delivered yet, and a pid that names
+        // nothing says so instead of pretending it worked.
         SYS_KILL => {
-            if second == 18 {
-                crate::kernel::process::continue_process(if first as i64 > 0 { first } else { 0 });
+            let mask = crate::kernel::process::targets(first as i64);
+            let mut found = false;
+            for (index, hit) in mask.iter().enumerate() {
+                if !hit {
+                    continue;
+                }
+                found = true;
+                if second == 18 {
+                    crate::kernel::process::continue_process(crate::kernel::process::pid_at(index));
+                }
             }
-            0
+            if found {
+                0
+            } else {
+                ESRCH as u64
+            }
         }
         SYS_CLOSE => close(first) as u64,
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,

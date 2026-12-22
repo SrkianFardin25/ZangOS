@@ -283,6 +283,32 @@ SESSIONS = [
         ],
     },
     {
+        # The interrupt goes to the terminal's foreground group, not to one
+        # process: a pipeline is two programs, and both have to end
+        # (linux-7.3.10/drivers/tty/n_tty.c:1044, __isig, which signals
+        # tty_get_pgrp).
+        "name": "interrupt-group",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "serial_input": True,
+        "type_delay": 0.05,
+        "type": [
+            "slash", "p", "l", "a", "i", "n", "spc", "shift-backslash", "spc",
+            "c", "a", "t", "ret",
+            "wait:plain: waiting with no handler",
+            "ctrl-c",
+        ],
+        "expect": [
+            "plain: waiting with no handler",
+            "SIGNAL: interrupt, process 2 ends",
+            "SIGNAL: interrupt, process 3 ends",
+        ],
+        "absent": [
+            "not found",
+            "unknown number",
+        ],
+    },
+    {
         # The same interrupt, typed on the serial line instead of the keyboard:
         # the line discipline acts on the character itself, whichever way it
         # arrives (linux-7.3.10/drivers/tty/n_tty.c:1330).
@@ -1004,7 +1030,19 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                         if line is None:
                             failure = "the serial line never opened"
                         else:
-                            for character in typed_line(spec["type"]):
+                            # A key list can hold a wait: an entry "wait:<text>"
+                            # holds the rest of the typing until that line is on
+                            # the serial port, so a test can type a command, let
+                            # the program it started report itself, and only
+                            # then type the next thing.
+                            for key in spec["type"]:
+                                if key.startswith("wait:"):
+                                    wanted = key[len("wait:"):]
+                                    if not wait_for(serial_path, wanted, 15):
+                                        failure = f"missing from the serial log: {wanted!r}"
+                                        break
+                                    continue
+                                character = typed_line([key])
                                 line.sendall(character.encode())
                                 time.sleep(spec.get("type_delay", 0.01))
                                 if character == "\n":

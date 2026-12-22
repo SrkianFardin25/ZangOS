@@ -55,6 +55,11 @@ pub fn block_on(context: &Context, waiting_on: u64) -> ! {
         (*me).context = *context;
     }
     loop {
+        // A signal typed at the terminal is for a group of processes, and one
+        // of them may be blocked here, on a pipe or on a child: it is handed to
+        // the group from this loop, where the kernel is in a process's own
+        // context and not on an interrupt.
+        crate::drivers::tty::n_tty::deliver(false);
         if let Some(index) = next_runnable(process::running()) {
             unsafe {
                 // The switch is one step: no timer between choosing the next
@@ -122,6 +127,11 @@ pub fn sleep(context: &Context, until: u64) -> ! {
         (*me).context = *context;
     }
     loop {
+        // A signal typed at the terminal is for a group of processes, and one
+        // of them may be blocked here, on a pipe or on a child: it is handed to
+        // the group from this loop, where the kernel is in a process's own
+        // context and not on an interrupt.
+        crate::drivers::tty::n_tty::deliver(false);
         if let Some(index) = next_runnable(process::running()) {
             unsafe {
                 // The switch is one step: no timer between choosing the next

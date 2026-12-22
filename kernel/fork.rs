@@ -37,6 +37,9 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             used: true,
             pid,
             parent: parent.pid,
+            // A child starts in its parent's group; a shell that wants a job of
+            // its own moves it with `setpgid`.
+            pgid: parent.pgid,
             space,
             // A copy of a process has the same descriptors open as the one it
             // was copied from.
