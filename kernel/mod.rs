@@ -9,5 +9,6 @@
 pub mod exit;
 pub mod process;
 pub mod sched;
+pub mod signal;
 pub mod syscall;
 pub mod time;
