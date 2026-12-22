@@ -106,6 +106,18 @@ def ours(root):
     return paths
 
 
+# Files of ours that have no counterpart to move to, named one by one because
+# the folder they sit in is one Linux has. `main.rs` is the crate root, which is
+# a build-system thing in Rust the way `mod.rs` is, not a layout choice; the
+# kernel's system-call table is ours, and Linux spreads the same work over
+# `arch/x86/entry/syscalls/` and the files that implement each call.
+OUR_FILES = {"main.rs", "kernel/syscall.rs"}
+
+
+def is_our_file(path):
+    return path in OUR_FILES
+
+
 def is_ours(path):
     """Whether a path is one we keep on purpose where Linux has none."""
     if path in OURS:
@@ -262,7 +274,7 @@ def files(mine, linux, show_all):
         by_stem.setdefault(stem(path), []).append(path)
     at_path = elsewhere = ours = design = module = 0
     for path in mine:
-        if is_ours(path):
+        if is_ours(path) or is_our_file(path):
             design += 1
             if show_all:
                 print(f"OURS BY DESIGN  {path}")
