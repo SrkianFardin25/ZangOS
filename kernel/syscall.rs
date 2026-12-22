@@ -989,9 +989,17 @@ fn c_string(at: *const u8) -> (&'static [u8], usize) {
 
 /// Writes several pieces of memory in one call, which is how an applet
 /// prints a line made of parts.
+/// How many pieces one call may write. Linux says 1024, and a program that
+/// hands over more has made a mistake: answering a short count would hide it
+/// and lose the output.
+const IOV_MAX: usize = 1024;
+
 fn writev(context: &mut crate::arch::Context, fd: u64, vectors: *const u8, count: usize) -> i64 {
+    if count > IOV_MAX {
+        return EINVAL;
+    }
     let mut total = 0i64;
-    for index in 0..count.min(8) {
+    for index in 0..count {
         let base = unsafe { core::ptr::read_unaligned(vectors.add(index * 16) as *const u64) };
         let length = unsafe { core::ptr::read_unaligned(vectors.add(index * 16 + 8) as *const u64) }
             as usize;
