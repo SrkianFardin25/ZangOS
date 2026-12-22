@@ -7,7 +7,7 @@ pub mod binfmt_elf;
 
 use crate::drivers::ata::disk;
 
-const SUPERBLOCK_LBA: u32 = 201;
+const SUPERBLOCK_LBA: u32 = 1153;
 /// The directory takes four sectors; the first one holds the magic and the
 /// count, and the rest hold the entries.
 const DIRECTORY_SECTORS: u32 = 4;
