@@ -45,8 +45,9 @@ pub(crate) const fn pipe_token(which: usize) -> u64 {
 /// the order the processes asked.
 pub fn add(process: usize, token: u64) {
     unsafe {
-        for slot in 0..MAX_WAITERS {
-            let entry = &mut *core::ptr::addr_of_mut!(ENTRIES[slot]);
+        let entries = core::ptr::addr_of_mut!(ENTRIES) as *mut Entry;
+        for index in 0..MAX_WAITERS {
+            let entry = &mut *entries.add(index);
             if entry.used {
                 continue;
             }
@@ -65,8 +66,9 @@ pub fn add(process: usize, token: u64) {
 /// Takes a process off the queue, wherever it is on it.
 pub fn remove(process: usize) {
     unsafe {
-        for slot in 0..MAX_WAITERS {
-            let entry = &mut *core::ptr::addr_of_mut!(ENTRIES[slot]);
+        let entries = core::ptr::addr_of_mut!(ENTRIES) as *mut Entry;
+        for index in 0..MAX_WAITERS {
+            let entry = &mut *entries.add(index);
             if entry.used && entry.process == process {
                 entry.used = false;
                 return;
@@ -78,8 +80,9 @@ pub fn remove(process: usize) {
 /// The process that has been waiting longest for this token.
 pub fn oldest(token: u64) -> Option<usize> {
     let mut best: Option<Entry> = None;
-    for slot in 0..MAX_WAITERS {
-        let entry = unsafe { *core::ptr::addr_of!(ENTRIES[slot]) };
+    let entries = core::ptr::addr_of!(ENTRIES) as *const Entry;
+    for index in 0..MAX_WAITERS {
+        let entry = unsafe { *entries.add(index) };
         if !entry.used || entry.token != token {
             continue;
         }
@@ -122,8 +125,9 @@ pub fn wake_all(token: u64) -> usize {
 pub fn wake_everyone() -> usize {
     let mut woken = 0;
     unsafe {
-        for slot in 0..MAX_WAITERS {
-            let entry = &mut *core::ptr::addr_of_mut!(ENTRIES[slot]);
+        let entries = core::ptr::addr_of_mut!(ENTRIES) as *mut Entry;
+        for index in 0..MAX_WAITERS {
+            let entry = &mut *entries.add(index);
             if !entry.used {
                 continue;
             }
