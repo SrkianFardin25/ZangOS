@@ -293,7 +293,7 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
         }
         33 => {
             let scancode = unsafe { crate::arch::port::inb(0x60) };
-            crate::arch::keyboard::push(scancode);
+            crate::drivers::input::keyboard::push(scancode);
         }
         _ => {}
     }

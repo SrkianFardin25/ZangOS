@@ -5,8 +5,8 @@
 //! an interrupt descriptor table, prints its name to the screen and the serial
 //! port, and reads keys from the PS/2 keyboard.
 
-use crate::arch::{gdt, interrupts, keyboard, paging, pic, stack, timer, usermode};
-use crate::drivers::{ata::disk, tty::serial, video::console::vga};
+use crate::arch::{gdt, interrupts, paging, pic, stack, timer, usermode};
+use crate::drivers::{ata::disk, input::keyboard, tty::serial, video::console::vga};
 use crate::fs;
 use crate::fs::binfmt_elf;
 use crate::kernel::process;
