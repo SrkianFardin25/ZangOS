@@ -10,8 +10,7 @@ use crate::drivers::{ata::disk, input::keyboard, tty::serial, video::console::vg
 use crate::fs;
 use crate::fs::binfmt_elf;
 use crate::kernel::process;
-use crate::lib::{print_line, LineWriter};
-use core::panic::PanicInfo;
+use crate::lib::print_line;
 
 const NAME: &str = "ZangOS";
 const VERSION: &str = "0.1";
@@ -267,15 +266,4 @@ fn run_builtin() -> ! {
 
 fn halt() -> ! {
     crate::arch::interrupts::stop()
-}
-
-#[panic_handler]
-fn panic(info: &PanicInfo) -> ! {
-    let mut out = LineWriter;
-    let _ = core::fmt::write(&mut out, format_args!("PANIC: {}", info.message()));
-    vga::newline();
-    serial::write_str("\n");
-    loop {
-        core::hint::spin_loop();
-    }
 }
