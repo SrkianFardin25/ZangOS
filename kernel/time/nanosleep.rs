@@ -1,9 +1,15 @@
 //! A sleep: the process gives the machine up until a moment has come.
 //!
-//! Linux 7.3.10 answers `nanosleep` in `kernel/time/hrtimer.c`: the request is
-//! a `struct timespec` of seconds and nanoseconds, a negative second or a
-//! nanosecond count of a second or more is refused, and the call returns zero
-//! when the time is up.
+//! Linux 7.3.10 answers `nanosleep` in `kernel/time/hrtimer.c:2507`
+//! (`SYSCALL_DEFINE2(nanosleep, ...)`): the request is a `struct timespec` of
+//! seconds and nanoseconds, a negative second or a nanosecond count of a second
+//! or more is refused, and the call returns zero when the time is up. Its
+//! relative-clock sibling, `clock_nanosleep`, is
+//! `kernel/time/posix-stubs.c:94`.
+//!
+//! The file keeps its own name rather than taking one of Linux's: this is the
+//! sleep call, not a timer subsystem, and calling it `hrtimer.rs` would claim
+//! an arrangement this kernel does not have.
 
 /// Sleeps for the length of time a `struct timespec` names.
 ///
