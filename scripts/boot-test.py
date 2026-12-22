@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 33 entries on the disk",
+    "FS: 34 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -722,6 +722,29 @@ SESSIONS = [
         ],
         "absent": [
             "usercopy: wrong answer",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
+        # Three vectors in one call: all three have to arrive and the answer is
+        # their total (Linux: fs/read_write.c:846, do_loop_readv_writev), and a
+        # vector outside the program's window is refused with EFAULT before
+        # anything is written (fs/read_write.c:1046, import_iovec).
+        "name": "writev",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "w", "r", "i", "t", "e", "v", "ret",
+        ],
+        "expect": [
+            "writev: ok",
+            "writev: done",
+        ],
+        "absent": [
+            "writev: wrong answer",
             "unknown number",
             "not found",
         ],
