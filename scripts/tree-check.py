@@ -291,12 +291,12 @@ def files(mine, linux, show_all):
             if show_all:
                 print(f"MODULE          {path}")
             continue
-        # A stem on its own is not evidence. Linux has a console.c, a serial.c
-        # and a process.c in folders that have nothing to do with ours, so a
-        # file counts as elsewhere only when Linux keeps that stem in a folder
-        # that shares at least two leading parts with the folder ours sits in:
-        # drivers/tty/console.rs against drivers/tty/vt/vt.c is a move to make,
-        # drivers/tty/console.rs against drivers/hwtracing/stm/console.c is not.
+        # A stem on its own is not evidence, and neither are two shared path
+        # parts inside an area as large as arch/x86. A file counts as elsewhere
+        # only when Linux keeps that stem in a folder that is ours or sits under
+        # it: drivers/tty/port.rs against drivers/tty/serial/port.c is a move to
+        # make, while arch/x86/include/context.rs against
+        # arch/x86/kernel/fpu/context.h is two files that happen to share a name.
         mine_parts = path.split("/")[:-1]
         credible = []
         if len(mine_parts) >= 2:
@@ -307,7 +307,10 @@ def files(mine, linux, show_all):
                     if a != b:
                         break
                     shared += 1
-                if shared >= 2:
+                if shared < 2:
+                    continue
+                # One folder has to be the other, or under it.
+                if len(parts) == shared or len(mine_parts) == shared:
                     credible.append((shared, place))
         if credible:
             elsewhere += 1
