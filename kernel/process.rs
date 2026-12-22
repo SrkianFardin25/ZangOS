@@ -92,7 +92,7 @@ pub(crate) struct Process {
     pub(crate) interrupted_call: bool,
 }
 
-const EMPTY: Process = Process {
+pub(crate) const EMPTY: Process = Process {
     used: false,
     pid: 0,
     parent: 0,
@@ -144,7 +144,7 @@ pub(crate) fn own_kernel_stack(index: usize) {
 }
 
 static mut TABLE: [Process; MAX] = [EMPTY; MAX];
-static mut CURRENT: usize = 0;
+pub(crate) static mut CURRENT: usize = 0;
 static mut NEXT_PID: u64 = 2;
 
 /// Returns the pid wait4 gives back when there is nothing to wait for.
@@ -436,170 +436,6 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
         NEXT_PID += 1;
     }
     Ok(pid)
-}
-
-/// Waits for a child: `wanted` is its pid, or anything at or below zero for
-/// any child. If the child has already ended, its status is written to
-/// `status_at` and its pid comes back. If it has not run yet, the kernel gives
-/// it the machine and this call does not return here.
-pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64 {
-    // WNOHANG: ask, do not wait.
-    let no_hang = options & 1 != 0;
-    let me = current();
-    let mut found = None;
-    for index in 0..MAX {
-        let process = unsafe { *entry(index) };
-        if !process.used || process.parent != me {
-            continue;
-        }
-        if wanted > 0 && process.pid as i64 != wanted {
-            continue;
-        }
-        if process.exited || process.stopped {
-            found = Some(index);
-            break;
-        }
-        found.get_or_insert(index);
-    }
-    let Some(index) = found else {
-        return NO_CHILD;
-    };
-    let child = unsafe { *entry(index) };
-    if child.stopped {
-        if child.stop_reported {
-            // Already told: there is no more news about this stop.
-            if no_hang {
-                return 0;
-            }
-            unsafe {
-                let parent = entry(running());
-                (*parent).waiting = true;
-                (*parent).waiting_on = 0;
-                (*parent).context = *context;
-            }
-            crate::kernel::sched::block(context)
-        }
-        unsafe {
-            let parent = entry(running());
-            (*parent).waiting = false;
-            (*parent).waiting_on = 0;
-            core::ptr::write_volatile(status_at as *mut i32, child.status as i32);
-            (*entry(index)).stop_reported = true;
-        }
-        return child.pid;
-    }
-    if child.exited {
-        unsafe {
-            let parent = entry(running());
-            (*parent).waiting = false;
-            core::ptr::write_volatile(status_at as *mut i32, encode(child.status));
-            entry(index).write(EMPTY);
-            // The child is gone for good now, so its memory goes back to be
-            // handed to the next process instead of being lost.
-            crate::arch::paging::destroy(child.space);
-        }
-        return child.pid;
-    }
-    // Asked not to wait, and the child has not ended: there is no news yet.
-    if no_hang {
-        return 0;
-    }
-    if child.sleeping_until != 0 {
-        // The child is asleep, so it cannot be given the machine now: the
-        // parent waits for the clock to wake it, and whoever else can run does.
-        unsafe {
-            let parent = entry(running());
-            (*parent).status_at = status_at;
-        }
-        crate::kernel::sched::block_on(context, child.pid)
-    }
-    unsafe {
-        let parent = entry(running());
-        (*parent).waiting = true;
-        (*parent).waiting_on = child.pid;
-        (*parent).status_at = status_at;
-        (*parent).context = *context;
-        // The timer must not fall between setting CURRENT and `resume_at`: it
-        // saves the interrupted process's registers into the slot CURRENT
-        // names, so the parent's registers would land in the child's slot and
-        // the child would wake up as its own parent. Interrupts stay off until
-        // `resume_at`, which puts the flag back from the context it resumes.
-        core::arch::asm!("cli", options(nomem, nostack));
-        CURRENT = index;
-        paging::enter(&child.space);
-    }
-    crate::kernel::sched::resume_at(index)
-}
-
-/// Ends the running process. A parent waiting for it gets the machine back
-/// with this process's pid as the result of its wait.
-pub fn exit(status: i64) -> ! {
-    let index = running();
-    let me = unsafe { *entry(index) };
-    // The ends this process held go with it, or a pipe would stay open for ever
-    // and a reader would wait for a writer that is already gone.
-    for entry in me.fds.iter() {
-        crate::kernel::syscall::pipe_drop(entry);
-    }
-    unsafe {
-        (*entry(index)).exited = true;
-        (*entry(index)).status = status;
-    }
-    for other in 0..MAX {
-        let parent = unsafe { *entry(other) };
-        if !parent.used || parent.pid != me.parent || !parent.waiting {
-            continue;
-        }
-        if parent.waiting_on != me.pid {
-            continue;
-        }
-        unsafe {
-            // The parent asked for the status at an address in its own program.
-            // Anything else is a stale record from a wait that has already been
-            // answered, and writing there would put four bytes in the middle of
-            // the parent's memory.
-            if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
-                let at = paging::physical(&parent.space, parent.status_at);
-                core::ptr::write_volatile(at as *mut i32, encode(status));
-            }
-            let back = entry(other);
-            (*back).waiting = false;
-            (*back).status_at = 0;
-            (*back).context.rax = me.pid;
-            // The same window as in wait: from CURRENT until `resume_at` the
-            // timer would save the registers of the process that is ending into
-            // the parent's slot, and the parent would wake up as the child.
-            core::arch::asm!("cli", options(nomem, nostack));
-            CURRENT = other;
-            paging::enter(&parent.space);
-            // This process has been waited for: its slot is free and its
-            // memory goes back, or a shell that runs a thousand commands would
-            // keep a thousand windows and run the machine out of frames.
-            entry(index).write(EMPTY);
-        }
-        crate::arch::paging::destroy(me.space);
-        // The thread pointer and the kernel stack belong to the process that is
-        // about to run, not to the one that has just ended: resume_at puts both
-        // back.
-        crate::kernel::sched::resume_at(other)
-    }
-    // Nobody was waiting for this process, but another one may be runnable:
-    // give it the machine rather than stopping the whole system.
-    if let Some(index) = crate::kernel::sched::next_runnable(index) {
-        let next = unsafe { *entry(index) };
-        unsafe {
-            CURRENT = index;
-            paging::enter(&next.space);
-        }
-        crate::kernel::sched::resume_at(index)
-    }
-    crate::arch::interrupts::stop()
-}
-
-/// The status a parent reads, in the shape Linux uses: the exit code in the
-/// second byte.
-fn encode(status: i64) -> i32 {
-    ((status as i32) & 0xff) << 8
 }
 
 fn copy_window(from: u64, to: u64) {

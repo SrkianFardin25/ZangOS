@@ -402,7 +402,7 @@ pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
             "PROCESS: {} ended with 139, a fault in ring 3",
             crate::kernel::process::current()
         ));
-        crate::kernel::process::exit(139);
+        crate::kernel::exit::exit(139);
     }
     loop {
         unsafe {

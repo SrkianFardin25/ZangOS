@@ -372,7 +372,7 @@ pub fn interrupt_now(context: &mut crate::arch::Context) {
         "SIGNAL: interrupt, process {} ends",
         crate::kernel::process::current()
     ));
-    crate::kernel::process::exit(130)
+    crate::kernel::exit::exit(130)
 }
 
 /// Whether a program can read something right now without waiting.

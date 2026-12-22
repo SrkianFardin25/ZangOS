@@ -6,6 +6,7 @@
 //! because Linux keeps its scheduler in `kernel/sched/` and its clock in
 //! `kernel/time/`.
 
+pub mod exit;
 pub mod process;
 pub mod sched;
 pub mod syscall;
