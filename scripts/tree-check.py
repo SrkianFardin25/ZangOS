@@ -41,8 +41,11 @@ Two modes:
     --missing FOLDER
                every folder Linux has under FOLDER that we do not have at the
                same path, one per line, ready for `xargs mkdir -p`.
+    --files    where each of our source files sits against the file Linux keeps
+               there: same path, elsewhere (with the place Linux gives it), or
+               ours. --all also lists the ones that are already in place.
 
-Usage: tree-check.py [--strict | --gap | --summary | --missing FOLDER] [--linux PATH | --listing FILE] [--repo PATH]
+Usage: tree-check.py [--strict | --gap | --summary | --missing FOLDER | --files] [--linux PATH | --listing FILE] [--repo PATH]
 Exit: 0 when the comparison ran, 1 when --strict found something in the wrong
 place, 2 when the Linux side is not there.
 """
@@ -101,6 +104,18 @@ def ours(root):
         for name in folders:
             paths.add(os.path.relpath(os.path.join(directory, name), root))
     return paths
+
+
+# Files of ours that have no counterpart to move to, named one by one because
+# the folder they sit in is one Linux has. `main.rs` is the crate root, which is
+# a build-system thing in Rust the way `mod.rs` is, not a layout choice; the
+# kernel's system-call table is ours, and Linux spreads the same work over
+# `arch/x86/entry/syscalls/` and the files that implement each call.
+OUR_FILES = {"main.rs", "kernel/syscall.rs"}
+
+
+def is_our_file(path):
+    return path in OUR_FILES
 
 
 def is_ours(path):
@@ -192,6 +207,108 @@ def gap(mine, linux):
     return 0
 
 
+def linux_files_from_listing(path):
+    """Every file in a `tar -t` listing of the Linux tarball, relative to it."""
+    files = []
+    with open(path, "r", errors="replace") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.endswith("/"):
+                continue
+            parts = line.split("/")
+            if parts and parts[0].startswith("linux-"):
+                parts = parts[1:]
+            if not parts or parts[0] in SKIP:
+                continue
+            files.append("/".join(parts))
+    return files
+
+
+def our_files(root):
+    """Every source file of ours: the ones a program is written in."""
+    found = []
+    for directory, folders, names in os.walk(root):
+        folders[:] = [f for f in folders if f not in SKIP]
+        for name in names:
+            if name.endswith(".rs") or name.endswith(".S"):
+                found.append(os.path.relpath(os.path.join(directory, name), root))
+    return sorted(found)
+
+
+def stem(path):
+    """The name without its extension: Linux writes `core.c` where we write
+    `core.rs`, so the stem is what the two trees can be compared on."""
+    name = os.path.basename(path)
+    return name.rsplit(".", 1)[0]
+
+
+# The extensions a program is written in. Linux's tree also holds docs (.rst),
+# its own test programs (tools/, samples/) and configuration; none of those is a
+# place one of our source files could belong, and matching a stem against them
+# says nothing.
+SOURCE_SUFFIXES = (".c", ".h", ".S", ".s", ".rs", ".inc")
+# Folders of Linux's tree that are not kernel source: its own tooling, its
+# samples and its documentation. A stem matching there is a coincidence.
+NOT_KERNEL_SOURCE = ("tools/", "samples/", "Documentation/")
+
+
+def is_source(path):
+    return path.endswith(SOURCE_SUFFIXES)
+
+
+def files(mine, linux, show_all):
+    """Where each of our source files sits, against the file Linux keeps there.
+
+    SAME PATH   Linux has a source file with the same stem in the same folder
+    ELSEWHERE   Linux has that stem in another folder (the place it gives it,
+                one in the same top-level area first)
+    MODULE      a Rust module file (`mod.rs`): Rust's way of naming a folder's
+                module, which Linux has no equivalent of
+    OURS        Linux has no source file with that stem: our own code
+    OURS BY DESIGN  a folder we keep on purpose (arch/x86_64, user/, scripts/)
+    """
+    by_stem = {}
+    for path in linux:
+        if not is_source(path) or path.startswith(NOT_KERNEL_SOURCE):
+            continue
+        by_stem.setdefault(stem(path), []).append(path)
+    at_path = elsewhere = ours = design = module = 0
+    for path in mine:
+        if is_ours(path) or is_our_file(path):
+            design += 1
+            if show_all:
+                print(f"OURS BY DESIGN  {path}")
+            continue
+        folder = os.path.dirname(path)
+        places = by_stem.get(stem(path), [])
+        here = [p for p in places if os.path.dirname(p) == folder]
+        if here:
+            at_path += 1
+            if show_all:
+                print(f"SAME PATH       {path}  (Linux: {here[0]})")
+            continue
+        if os.path.basename(path) in ("mod.rs", "mod.S"):
+            module += 1
+            if show_all:
+                print(f"MODULE          {path}")
+            continue
+        if places:
+            elsewhere += 1
+            top = path.split("/")[0]
+            places.sort(key=lambda p: (p.split("/")[0] != top, p.count("/"), p))
+            print(f"ELSEWHERE       {path}  (Linux: {places[0]})")
+            continue
+        ours += 1
+        if show_all:
+            print(f"OURS            {path}")
+    print()
+    print(
+        f"files {len(mine)}  same path {at_path}  elsewhere {elsewhere}  "
+        f"module files {module}  ours {ours}  ours by design {design}"
+    )
+    return 0
+
+
 def missing_under(mine, linux, prefix):
     """Every folder Linux has under `prefix` that we do not have at the same path.
 
@@ -250,6 +367,8 @@ def main() -> int:
     parser.add_argument("--gap", action="store_true")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--missing", metavar="FOLDER")
+    parser.add_argument("--files", action="store_true")
+    parser.add_argument("--all", action="store_true", help="with --files, list every file")
     parser.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     args = parser.parse_args()
 
@@ -287,6 +406,20 @@ def main() -> int:
         return strict(mine, linux)
     if args.summary:
         return summary(mine, linux)
+    if args.files:
+        if not args.listing and not args.linux:
+            print("tree-check: --files needs the Linux tree or a listing", file=sys.stderr)
+            return 2
+        source_files = (
+            linux_files_from_listing(args.listing)
+            if args.listing
+            else [
+                os.path.relpath(os.path.join(d, n), args.linux or "/workspace/linux-ref/linux-7.3.10")
+                for d, _, names in os.walk(args.linux or "/workspace/linux-ref/linux-7.3.10")
+                for n in names
+            ]
+        )
+        return files(our_files(args.repo), source_files, args.all)
     if args.missing:
         return missing_under(mine, linux, args.missing)
     return gap(mine, linux)
