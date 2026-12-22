@@ -35,8 +35,14 @@ Two modes:
                commit is caught before it is pushed.
     --gap      the whole Linux tree against ours, as a list of what is missing.
                Information only; it always exits 0.
+    --summary  the baseline, top-level folder by top-level folder: how many
+               folders Linux has under each, how many of those we have at the
+               same path, and the share. Information only; it always exits 0.
+    --missing FOLDER
+               every folder Linux has under FOLDER that we do not have at the
+               same path, one per line, ready for `xargs mkdir -p`.
 
-Usage: tree-check.py [--strict | --gap] [--linux PATH | --listing FILE] [--repo PATH]
+Usage: tree-check.py [--strict | --gap | --summary | --missing FOLDER] [--linux PATH | --listing FILE] [--repo PATH]
 Exit: 0 when the comparison ran, 1 when --strict found something in the wrong
 place, 2 when the Linux side is not there.
 """
@@ -76,7 +82,10 @@ def linux_from_listing(path):
             if not line.endswith("/"):
                 continue
             parts = line.rstrip("/").split("/")
-            if len(parts) > 1 and parts[0].startswith("linux-"):
+            if parts and parts[0].startswith("linux-"):
+                # The tarball's own top folder is not a folder of the tree, and
+                # leaving it in made the comparison ask for a folder named after
+                # the release.
                 parts = parts[1:]
             line = "/".join(parts)
             if line and line not in SKIP:
@@ -183,12 +192,64 @@ def gap(mine, linux):
     return 0
 
 
+def missing_under(mine, linux, prefix):
+    """Every folder Linux has under `prefix` that we do not have at the same path.
+
+    One path per line, in tree order, ready to be laid out:
+    `tree-check.py --missing drivers/net | xargs -r mkdir -p`.
+    """
+    prefix = prefix.strip("/")
+    if not prefix:
+        print("tree-check: --missing needs a folder, such as drivers/net", file=sys.stderr)
+        return 2
+    found = 0
+    for path in sorted(p for p in linux if p == prefix or p.startswith(prefix + "/")):
+        if path not in mine:
+            print(path)
+            found += 1
+    print(f"# {found} missing under {prefix}", file=sys.stderr)
+    return 0
+
+
+def summary(mine, linux):
+    """The structure we have against Linux's, top-level folder by top-level folder.
+
+    The baseline a level of work is planned from: for each folder Linux has at
+    the top, how many folders sit under it, how many of those we already have at
+    the same path, and how many are still missing.
+    """
+    counted = {}
+    for path in linux:
+        top = path.split("/")[0]
+        counted.setdefault(top, [0, 0])
+        counted[top][0] += 1
+        if path in mine:
+            counted[top][1] += 1
+    rows = []
+    for top, (total, have) in counted.items():
+        if top.startswith(".") and top not in mine:
+            continue
+        rows.append((have == 0, -total, top, total, have))
+    rows.sort()
+    print(f"{'folder':34s} {'linux':>6s} {'ours':>6s} {'missing':>8s}  share")
+    for _, neg, top, total, have in rows:
+        share = 100.0 * have / total if total else 0.0
+        print(f"{top:34s} {total:6d} {have:6d} {total - have:8d}  {share:5.1f}%")
+    total = sum(t for _, _, _, t, _ in rows)
+    have = sum(h for _, _, _, _, h in rows)
+    print()
+    print(f"{'total':34s} {total:6d} {have:6d} {total - have:8d}  {100.0 * have / total:5.1f}%")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--linux", default=os.environ.get("LINUX_TREE"))
     parser.add_argument("--listing")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--gap", action="store_true")
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--missing", metavar="FOLDER")
     parser.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     args = parser.parse_args()
 
@@ -213,9 +274,21 @@ def main() -> int:
     # only part of the tarball shows up here as a small number, not as a wrong
     # answer.
     source = args.listing or args.linux or "/workspace/linux-ref/linux-7.3.10"
-    print(f"# {source}: {len(linux)} folders, {len(mine)} of ours")
+    # How much of Linux's tree is here, in one line: the folders Linux has, how
+    # many folders we have, and how many of ours sit at a path Linux also has.
+    # The last number is the one the table totals, so the two cannot be read as
+    # a disagreement.
+    at_linux_path = sum(1 for path in mine if path in linux)
+    print(
+        f"# {source}: {len(linux)} folders in Linux; we have {len(mine)} folders, "
+        f"{at_linux_path} of them at a path Linux has"
+    )
     if args.strict:
         return strict(mine, linux)
+    if args.summary:
+        return summary(mine, linux)
+    if args.missing:
+        return missing_under(mine, linux, args.missing)
     return gap(mine, linux)
 
 
