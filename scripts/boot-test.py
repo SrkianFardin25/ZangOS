@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 34 entries on the disk",
+    "FS: 35 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -742,6 +742,41 @@ SESSIONS = [
         ],
         "absent": [
             "access: wrong answer",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
+        # A mode is not a label: it decides what a program may do with the file.
+        # A file whose mode says nobody may read it cannot be opened, and the
+        # program that owns it can give the mode back. A file only changes hands
+        # as root, and this program is not root, so `chown` and `setuid` refuse.
+        "name": "chmod",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "c", "h", "m", "o", "d", "ret",
+        ],
+        "expect": [
+            "chmod: mode 0644",
+            "chmod: owner 1000",
+            "chmod: mode 0000",
+            "chmod: open denied",
+            "chmod: read denied",
+            "chmod: mode 0600",
+            "chmod: read a secret",
+            "chmod: chown denied",
+            "chmod: setuid denied",
+            "chmod: uid 1000",
+            "chmod: done",
+        ],
+        "absent": [
+            "chmod: open was allowed",
+            "chmod: read was allowed",
+            "chmod: chown was allowed",
+            "chmod: setuid was allowed",
             "unknown number",
             "not found",
         ],

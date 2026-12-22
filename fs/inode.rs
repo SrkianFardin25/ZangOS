@@ -15,6 +15,12 @@ pub struct File {
     /// The directory this entry lives in; `ROOT` is the top.
     pub parent: u32,
     pub(crate) kind: u32,
+    /// The mode and the owner, as Linux keeps them on an inode
+    /// (`include/linux/fs.h`: `i_mode`, `i_uid`, `i_gid`). The high bits of the
+    /// mode are the kind of thing it is, which is why a directory reads 040755.
+    pub mode: u32,
+    pub uid: u32,
+    pub gid: u32,
 }
 
 impl File {
@@ -25,6 +31,9 @@ impl File {
         size: 0,
         parent: ROOT,
         kind: 0,
+        mode: 0,
+        uid: 0,
+        gid: 0,
     };
 
     pub fn is_dir(&self) -> bool {
@@ -45,7 +54,7 @@ pub(crate) static mut COUNT: usize = 0;
 
 pub(crate) const NAME_SIZE: usize = 16;
 
-pub(crate) const ENTRY_SIZE: usize = 32;
+pub(crate) const ENTRY_SIZE: usize = 48;
 
 /// The parent of an entry at the top of the tree.
 pub(crate) const ROOT: u32 = u32::MAX;
@@ -230,6 +239,16 @@ pub fn create(name: &str, parent: u32, kind: u32) -> Result<usize, &'static str>
     file.size = 0;
     file.parent = parent;
     file.kind = kind;
+    // A new file starts with the mode its kind gets, owned by root, the same
+    // way Linux fills in `i_mode`, `i_uid` and `i_gid` when it creates an inode
+    // (`fs/inode.c`: `inode_init_owner`).
+    file.mode = match kind {
+        KIND_DIRECTORY => 0o040755,
+        KIND_SYMLINK => 0o120777,
+        _ => 0o100644,
+    };
+    file.uid = 0;
+    file.gid = 0;
     unsafe {
         let files = core::ptr::addr_of_mut!(FILES) as *mut File;
         files.add(count).write(file);
@@ -333,6 +352,76 @@ pub fn truncate(index: usize) -> Result<(), &'static str> {
         (*files.add(index)).size = 0;
     }
     save_directory()
+}
+
+/// What a caller wants to do with an entry. Linux spells the three the same
+/// way in `include/linux/fs.h` (`MAY_READ`, `MAY_WRITE`, `MAY_EXEC`) and they
+/// are the low three bits of a mode, which is why they line up with them.
+pub const MAY_EXEC: u32 = 1;
+pub const MAY_WRITE: u32 = 2;
+pub const MAY_READ: u32 = 4;
+
+/// The bits of a mode that say what anyone at all may do with it.
+pub(crate) const MODE_BITS: u32 = 0o7777;
+
+/// Whether a process with this identity may do `want` with the entry at
+/// `index`, which is the check `generic_permission` makes
+/// (linux-7.3.10/fs/namei.c:521): the owner's bits if the identity is the
+/// owner, else the group's bits if the group matches, else everyone's
+/// (linux-7.3.10/fs/namei.c:438, `acl_permission_check`). Root is not stopped
+/// by the bits, except that running something still needs one of them to say
+/// it can be run (fs/namei.c:556, the `S_IXUGO` test).
+pub fn may(index: usize, want: u32, uid: u32, gid: u32) -> bool {
+    // The top of the disk has no entry of its own, so it answers as what it is:
+    // a directory owned by root with 0755, which lets any program read and
+    // search it and nobody but root write it.
+    if index == ROOT_INDEX {
+        return uid == 0 || want & MAY_WRITE == 0;
+    }
+    let Some(entry) = get(index) else {
+        return false;
+    };
+    let mode = entry.mode;
+    if uid == 0 {
+        return want & MAY_EXEC == 0 || mode & 0o111 != 0;
+    }
+    let bits = if entry.uid == uid {
+        (mode >> 6) & 7
+    } else if entry.gid == gid {
+        (mode >> 3) & 7
+    } else {
+        mode & 7
+    };
+    bits & want == want
+}
+
+/// Gives an entry a new mode, keeping the bits that say what kind of thing it
+/// is: `chmod` sets the permission bits and leaves the type alone, the way
+/// `chmod_common` builds its `ia_mode` out of the mode it was given and the
+/// type already on the inode (linux-7.3.10/fs/open.c:667).
+pub fn set_mode(index: usize, mode: u32) -> bool {
+    let Some(entry) = get(index) else {
+        return false;
+    };
+    let type_bits = entry.mode & !MODE_BITS;
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        (*files.add(index)).mode = type_bits | (mode & MODE_BITS);
+    }
+    save_directory().is_ok()
+}
+
+/// Gives an entry a new owner, for `chown` (linux-7.3.10/fs/open.c:788).
+pub fn set_owner(index: usize, uid: u32, gid: u32) -> bool {
+    if get(index).is_none() {
+        return false;
+    }
+    unsafe {
+        let files = core::ptr::addr_of_mut!(FILES) as *mut File;
+        (*files.add(index)).uid = uid;
+        (*files.add(index)).gid = gid;
+    }
+    save_directory().is_ok()
 }
 
 /// How many entries the directory holds, all directories together.

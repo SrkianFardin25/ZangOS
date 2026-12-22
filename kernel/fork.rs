@@ -46,6 +46,9 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             fds: parent.fds,
             fs_base: parent.fs_base,
             cwd: parent.cwd,
+            // A copy runs as the process it was copied from does.
+            uid: parent.uid,
+            gid: parent.gid,
             context: child_context,
             heap_top: parent.heap_top,
             mmap_top: parent.mmap_top,

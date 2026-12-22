@@ -21,9 +21,17 @@ pub(crate) const EIO: i64 = -5;
 pub(crate) const ENAMETOOLONG: i64 = -36;
 /// access(2) and its two relatives, and the permissions a program can ask about.
 pub(crate) const SYS_ACCESS: u64 = 21;
+/// chmod and chown, each with the pair Linux gives them: the call that names a
+/// path and the one that names an open file, and the `at` forms a shell uses
+/// when it has a directory descriptor.
+pub(crate) const SYS_CHMOD: u64 = 90;
+pub(crate) const SYS_FCHMOD: u64 = 91;
+pub(crate) const SYS_CHOWN: u64 = 92;
+pub(crate) const SYS_FCHOWN: u64 = 93;
+pub(crate) const SYS_FCHOWNAT: u64 = 260;
+pub(crate) const SYS_FCHMODAT: u64 = 268;
 pub(crate) const SYS_FACCESSAT: u64 = 269;
 pub(crate) const SYS_FACCESSAT2: u64 = 439;
-pub(crate) const X_OK: u64 = 1;
 pub(crate) const EACCES: i64 = -13;
 pub(crate) const EEXIST: i64 = -17;
 pub(crate) const ENOTEMPTY: i64 = -39;
@@ -147,14 +155,14 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         // the one it already is. Any other identity is not one this machine
         // has, and the answer is that it may not.
         SYS_SETUID | SYS_SETEUID => {
-            if first == USER_ID {
+            if crate::kernel::process::set_uid(first as u32) {
                 0
             } else {
                 EPERM as u64
             }
         }
         SYS_SETGID | SYS_SETEGID => {
-            if first == GROUP_ID {
+            if crate::kernel::process::set_gid(first as u32) {
                 0
             } else {
                 EPERM as u64
@@ -220,6 +228,12 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
             }
         }
         SYS_ACCESS => access(first as *const u8, second) as u64,
+        SYS_CHMOD => chmod(first as *const u8, second) as u64,
+        SYS_FCHMOD => fchmod(first, second) as u64,
+        SYS_FCHMODAT => chmod(second as *const u8, third) as u64,
+        SYS_CHOWN => chown(first as *const u8, second, third) as u64,
+        SYS_FCHOWN => fchown(first, second, third) as u64,
+        SYS_FCHOWNAT => chown(second as *const u8, third, fourth) as u64,
         SYS_FACCESSAT | SYS_FACCESSAT2 => access(second as *const u8, third) as u64,
         SYS_MUNMAP => munmap(first, second as usize) as u64,
         SYS_GETCWD => getcwd(first as *mut u8, second as usize),
@@ -274,8 +288,8 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_IOCTL => ioctl(first, second, third as *mut u8) as u64,
         // There is one user on this machine, and it is not the root user:
         // answering zero told every program it could do anything.
-        SYS_GETUID | SYS_GETEUID => USER_ID,
-        SYS_GETGID | SYS_GETEGID => GROUP_ID,
+        SYS_GETUID | SYS_GETEUID => crate::kernel::process::uid() as u64,
+        SYS_GETGID | SYS_GETEGID => crate::kernel::process::gid() as u64,
         SYS_GETTID | SYS_SET_TID_ADDRESS => crate::kernel::process::current(),
         // arch_prctl is x86_64's own call; what it does to the machine is the
         // arch layer's, and a code it does not know is EINVAL.
@@ -371,12 +385,6 @@ pub(crate) fn write_file(fd: u64, buffer: *const u8, count: usize) -> i64 {
 
 /// The size of the `struct stat` a 64-bit Linux program is given.
 pub(crate) const STAT_SIZE: usize = 144;
-pub(crate) const S_IFDIR: u32 = 0o040000;
-pub(crate) const S_IFREG: u32 = 0o100000;
-pub(crate) const MODE_FILE: u32 = S_IFREG | 0o644;
-pub(crate) const MODE_DIRECTORY: u32 = S_IFDIR | 0o755;
-pub(crate) const S_IFLNK: u32 = 0o120000;
-pub(crate) const MODE_LINK: u32 = S_IFLNK | 0o777;
 /// The flag that asks a path lookup not to follow a link at the end of it.
 pub(crate) const AT_SYMLINK_NOFOLLOW: u64 = 0x100;
 
@@ -397,8 +405,6 @@ pub(crate) fn stat(path: *const u8, length: usize, out: *mut u8, follow: bool) -
     if !root && file.is_none() {
         return ENOENT;
     }
-    let directory = root || file.is_some_and(|file| file.is_dir());
-    let link = file.is_some_and(|file| file.is_link());
     let size = file.map(|file| file.size as u64).unwrap_or(0);
     unsafe {
         let out = core::slice::from_raw_parts_mut(out, STAT_SIZE);
@@ -407,14 +413,17 @@ pub(crate) fn stat(path: *const u8, length: usize, out: *mut u8, follow: bool) -
         }
         put(out, 8, index as u64 + 1); // st_ino
         put(out, 16, 1); // st_nlink
-        let mode = if directory {
-            MODE_DIRECTORY
-        } else if link {
-            MODE_LINK
-        } else {
-            MODE_FILE
+                         // What the entry actually carries: the mode says what kind of thing it
+                         // is and what may be done with it, and the two identities say who owns
+                         // it. The top of the disk has no entry of its own, so it answers as a
+                         // directory owned by root, which is what it is.
+        let (mode, uid, gid) = match file {
+            Some(file) => (file.mode, file.uid, file.gid),
+            None => (0o040755, 0, 0),
         };
         put(out, 24, mode as u64); // st_mode
+        put(out, 28, uid as u64); // st_uid
+        put(out, 32, gid as u64); // st_gid
         put(out, 48, size); // st_size
         put(out, 56, 4096); // st_blksize
         put(out, 64, size.div_ceil(512)); // st_blocks
@@ -474,16 +483,142 @@ pub(crate) fn access(path: *const u8, mode: u64) -> i64 {
     if index == fs::ROOT_INDEX {
         return 0;
     }
+    if fs::get(index).is_none() {
+        return ENOENT;
+    }
+    // The same question Linux asks: the owner, group or everyone bits for what
+    // the program named, and running something needs the execute bit that says
+    // it may be run (linux-7.3.10/fs/namei.c:521, `generic_permission`). Asking
+    // about a directory's execute bit is asking whether it can be searched,
+    // which is the same bit on a directory.
+    let want = (mode & 7) as u32;
+    if fs::may(
+        index,
+        want,
+        crate::kernel::process::uid(),
+        crate::kernel::process::gid(),
+    ) {
+        0
+    } else {
+        EACCES
+    }
+}
+
+/// Whether the running process may change what this entry says about itself:
+/// its mode or its owner. Linux asks that the caller owns the file or is root
+/// (linux-7.3.10/fs/attr.c:201, `setattr_prepare`: `inode_owner_or_capable`).
+fn owns(index: usize) -> bool {
+    let Some(entry) = fs::get(index) else {
+        return false;
+    };
+    let uid = crate::kernel::process::uid();
+    uid == 0 || entry.uid == uid
+}
+
+/// The file a descriptor names, so the calls that take a descriptor instead of
+/// a path can find the same entry a path would have found.
+fn open_index(fd: u64) -> Option<usize> {
+    let slot = fd as usize;
+    if slot >= MAX_FDS {
+        return None;
+    }
+    unsafe {
+        let entry = &*crate::kernel::process::fds().add(slot);
+        if !entry.open || entry.file == CONSOLE_FILE {
+            return None;
+        }
+        Some(entry.file)
+    }
+}
+
+/// `chmod`: the new mode for a file the caller owns
+/// (linux-7.3.10/fs/open.c:667, `chmod_common`).
+pub(crate) fn chmod(path: *const u8, mode: u64) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = resolve_path(name) else {
+        return ENOENT;
+    };
+    set_mode_of(index, mode)
+}
+
+fn set_mode_of(index: usize, mode: u64) -> i64 {
+    if fs::get(index).is_none() {
+        return ENOENT;
+    }
+    if !owns(index) {
+        return EPERM;
+    }
+    if fs::set_mode(index, mode as u32) {
+        0
+    } else {
+        EIO
+    }
+}
+
+/// `fchmod`: the same, for a descriptor the program already has
+/// (linux-7.3.10/fs/open.c:702, `vfs_fchmod`).
+pub(crate) fn fchmod(fd: u64, mode: u64) -> i64 {
+    match open_index(fd) {
+        Some(index) => set_mode_of(index, mode),
+        None => EBADF,
+    }
+}
+
+/// `chown`: who owns a file. Only root may give a file to another identity; the
+/// owner may keep the owner it has and set the group to one it is in
+/// (linux-7.3.10/fs/attr.c:94, `chown_ok`, and `chgrp_ok` below it). The value
+/// `(uid_t)-1` means "leave this one alone", which is how `chown` changes only
+/// the group (linux-7.3.10/fs/open.c:788, `chown_common`).
+pub(crate) fn chown(path: *const u8, uid: u64, gid: u64) -> i64 {
+    let name = c_string(path).0;
+    let name = core::str::from_utf8(name).unwrap_or("");
+    let Some(index) = resolve_path(name) else {
+        return ENOENT;
+    };
+    set_owner_of(index, uid, gid)
+}
+
+fn set_owner_of(index: usize, uid: u64, gid: u64) -> i64 {
     let Some(entry) = fs::get(index) else {
         return ENOENT;
     };
-    // Asking whether a directory can be searched is asking that it is a
-    // directory; asking whether a file can be run is asking that it has
-    // something in it to run.
-    if mode & X_OK != 0 && !entry.is_dir() && entry.size == 0 {
-        return EACCES;
+    let me = crate::kernel::process::uid();
+    let my_group = crate::kernel::process::gid();
+    let root = me == 0;
+    let owner = entry.uid == me;
+    let new_uid = if uid == u64::MAX {
+        entry.uid
+    } else {
+        uid as u32
+    };
+    let new_gid = if gid == u64::MAX {
+        entry.gid
+    } else {
+        gid as u32
+    };
+    // A file only changes hands as root; an owner may pass on the group, but
+    // only to a group it is itself in.
+    if new_uid != entry.uid && !root {
+        return EPERM;
     }
-    0
+    if new_gid != entry.gid && !root && !(owner && new_gid == my_group) {
+        return EPERM;
+    }
+    if fs::set_owner(index, new_uid, new_gid) {
+        0
+    } else {
+        EIO
+    }
+}
+
+/// `fchown`: the same, for a descriptor (linux-7.3.10/fs/open.c:842,
+/// `vfs_fchown`).
+pub(crate) fn fchown(fd: u64, uid: u64, gid: u64) -> i64 {
+    match open_index(fd) {
+        Some(index) => set_owner_of(index, uid, gid),
+        None => EBADF,
+    }
 }
 
 /// Where the program is: there is one directory it can be in, the top.
@@ -904,6 +1039,8 @@ pub(crate) fn pending_buffer(me: usize) -> *mut u8 {
 
 pub(crate) const O_CREAT: u64 = 0o100;
 pub(crate) const O_TRUNC: u64 = 0o1000;
+pub(crate) const O_WRONLY: u64 = 0o1;
+pub(crate) const O_RDWR: u64 = 0o2;
 
 pub(crate) fn open(path: *const u8, flags: u64) -> i64 {
     let name = c_string(path).0;
@@ -918,6 +1055,22 @@ pub(crate) fn open(path: *const u8, flags: u64) -> i64 {
     } else {
         match resolve_path(name) {
             Some(index) => {
+                // Whether this program may use the file at all, before anything
+                // is done to it: opening for reading needs the read bit, and
+                // opening for writing (or to empty it) needs the write bit.
+                let want = if flags & (O_WRONLY | O_RDWR | O_TRUNC) != 0 {
+                    fs::MAY_WRITE
+                } else {
+                    fs::MAY_READ
+                };
+                if !fs::may(
+                    index,
+                    want,
+                    crate::kernel::process::uid(),
+                    crate::kernel::process::gid(),
+                ) {
+                    return EACCES;
+                }
                 // Opening a file to write it again starts it empty.
                 if flags & O_TRUNC != 0 && fs::truncate(index).is_err() {
                     return EINVAL;
@@ -940,7 +1093,17 @@ pub(crate) fn open(path: *const u8, flags: u64) -> i64 {
                     parent as u32
                 };
                 match fs::create(leaf, parent, 0) {
-                    Ok(index) => index,
+                    Ok(index) => {
+                        // The program that made the file owns it, the way Linux
+                        // fills in the new inode's owner from the caller
+                        // (linux-7.3.10/fs/inode.c, `inode_init_owner`).
+                        fs::set_owner(
+                            index,
+                            crate::kernel::process::uid(),
+                            crate::kernel::process::gid(),
+                        );
+                        index
+                    }
                     Err(reason) => {
                         crate::lib::print_line(&format_args!(
                             "FS: cannot create {}: {}",
@@ -1124,7 +1287,11 @@ pub(crate) fn fstat(fd: u64, buffer: *mut u8) -> i64 {
         let size = file.size as u64;
         put(stat, 8, entry.file as u64); // st_ino
         put(stat, 16, 1); // st_nlink
-        put(stat, 24, 0o100644); // st_mode: a regular file, readable
+                          // The mode and owner the file actually carries, so a program that asks
+                          // learns what the file is and who holds it rather than a guess.
+        put(stat, 24, file.mode as u64); // st_mode
+        put(stat, 28, file.uid as u64); // st_uid
+        put(stat, 32, file.gid as u64); // st_gid
         put(stat, 48, size); // st_size
         put(stat, 56, disk::SECTOR_SIZE as u64); // st_blksize
         put(stat, 64, size.div_ceil(disk::SECTOR_SIZE as u64)); // st_blocks
