@@ -180,6 +180,26 @@ pub extern "C" fn program_main() -> ! {
         write(&uts[..length]);
         write(b"\n");
 
+        // Every piece a program hands to writev is written, not only the first
+        // eight: a call that stops early loses the rest of the output and says
+        // nothing about it.
+        let mut pieces = [[0u8; 1]; 10];
+        for (index, piece) in pieces.iter_mut().enumerate() {
+            piece[0] = b'0' + index as u8;
+        }
+        let mut vectors = [0u8; 160];
+        for (index, piece) in pieces.iter().enumerate() {
+            let at = unsafe { vectors.as_mut_ptr().add(index * 16) };
+            unsafe {
+                core::ptr::write_unaligned(at as *mut u64, piece.as_ptr() as u64);
+                core::ptr::write_unaligned(at.add(8) as *mut u64, 1);
+            }
+        }
+        let wrote = syscall3(20, 1, vectors.as_ptr() as u64, 10);
+        write(b"\nprobe: writev ");
+        write_number(wrote as u64);
+        write(b"\n");
+
         let tid = syscall3(186, 0, 0, 0);
         write(b"probe: tid ");
         write_number(tid as u64);
