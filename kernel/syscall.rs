@@ -253,7 +253,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
                 pid
             }
         }
-        SYS_FORK => match crate::kernel::process::fork(context) {
+        SYS_FORK => match crate::kernel::fork::fork(context) {
             Ok(pid) => {
                 crate::lib::print_line(&format_args!(
                     "FORK: {} forked {}",

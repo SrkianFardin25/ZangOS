@@ -1,0 +1,63 @@
+//! Copying a process.
+//!
+//! Linux keeps this in `linux-7.3.10/kernel/fork.c`: `kernel_clone`
+//! (kernel/fork.c:2752) makes the new task, `copy_mm` (kernel/fork.c:1561)
+//! gives it its own memory with the parent's contents in it.
+
+use crate::arch::paging;
+use crate::arch::Context;
+use crate::kernel::process::{entry, running, Process, EMPTY, MAX, NEXT_PID};
+
+/// Copies a process: a new address space with the same memory in it, and the
+/// same registers, except that the copy returns zero.
+pub fn fork(context: &Context) -> Result<u64, ()> {
+    let parent = unsafe { *entry(running()) };
+    let mut slot = MAX;
+    for index in 1..MAX {
+        if !unsafe { (*entry(index)).used } {
+            slot = index;
+            break;
+        }
+    }
+    if slot == MAX {
+        return Err(());
+    }
+    let space = paging::create().ok_or(())?;
+    copy_window(parent.space.window, space.window);
+    // The child holds the same pipe ends as the parent, so each one is an end
+    // more: a reader must not think the writer is gone while the child has it.
+    for entry in parent.fds.iter() {
+        crate::kernel::syscall::pipe_hold(entry);
+    }
+    let mut child_context = *context;
+    child_context.rax = 0;
+    let pid = unsafe { NEXT_PID };
+    unsafe {
+        entry(slot).write(Process {
+            used: true,
+            pid,
+            parent: parent.pid,
+            space,
+            // A copy of a process has the same descriptors open as the one it
+            // was copied from.
+            fds: parent.fds,
+            fs_base: parent.fs_base,
+            cwd: parent.cwd,
+            context: child_context,
+            heap_top: parent.heap_top,
+            mmap_top: parent.mmap_top,
+            ..EMPTY
+        });
+        NEXT_PID += 1;
+    }
+    Ok(pid)
+}
+
+fn copy_window(from: u64, to: u64) {
+    let mut at = 0;
+    while at < paging::WINDOW_BYTES {
+        let value = unsafe { core::ptr::read_volatile((from + at) as *const u64) };
+        unsafe { core::ptr::write_volatile((to + at) as *mut u64, value) };
+        at += 8;
+    }
+}
