@@ -98,6 +98,15 @@ pub extern "C" fn kmain() -> ! {
     loop {
         crate::arch::interrupts::halt();
 
+        // A letter typed on the serial line starts a program the same way a key
+        // does, so a test can type without a keyboard at all.
+        while let Some(byte) = crate::drivers::tty::serial::read_byte() {
+            print_line(&format_args!("SERIAL: {}", byte as char));
+            if byte == b'q' {
+                run_program("busybox");
+            }
+        }
+
         while let Some(scancode) = keyboard::pop() {
             if scancode & 0x80 != 0 {
                 // Key release, nothing to report.
