@@ -1239,7 +1239,7 @@ fn sigaction(signal: u64, action: *const u8) -> i64 {
     }
     let handler = get_word64(action, 0);
     let restorer = get_word64(action, 16);
-    if !crate::kernel::process::set_handler(signal, handler, restorer) {
+    if !crate::kernel::signal::set_handler(signal, handler, restorer) {
         // A signal this kernel cannot hold: saying it was installed would tell
         // the program its handler is in place when nothing would ever call it.
         return EINVAL;
@@ -1253,7 +1253,7 @@ fn sigprocmask(how: u64, set: *const u8, out: *mut u8) -> i64 {
     const BLOCK: u64 = 0;
     const UNBLOCK: u64 = 1;
     const SETMASK: u64 = 2;
-    let current = crate::kernel::process::sigmask();
+    let current = crate::kernel::signal::sigmask();
     if !out.is_null() {
         unsafe { core::ptr::write_volatile(out as *mut u64, current) };
     }
@@ -1267,14 +1267,14 @@ fn sigprocmask(how: u64, set: *const u8, out: *mut u8) -> i64 {
         SETMASK => wanted,
         _ => return EINVAL,
     };
-    crate::kernel::process::set_sigmask(mask);
+    crate::kernel::signal::set_sigmask(mask);
     0
 }
 
 /// Returns from a signal handler to where the program was when it was called.
 /// Which frame that is, is the process's; putting it back is the machine's.
 fn return_to_interrupted(context: &mut crate::arch::Context) -> u64 {
-    let Some((mut interrupted, call)) = crate::kernel::process::interrupted() else {
+    let Some((mut interrupted, call)) = crate::kernel::signal::interrupted() else {
         return EINVAL as u64;
     };
     // The call the handler interrupted never finished, and its frame still holds

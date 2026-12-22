@@ -321,12 +321,12 @@ pub fn stop_now(context: &mut crate::arch::Context) {
         return;
     }
     console.stop = false;
-    if let Some((handler, restorer)) = crate::kernel::process::handler(SIGNAL_STOP) {
+    if let Some((handler, restorer)) = crate::kernel::signal::handler(SIGNAL_STOP) {
         crate::lib::print_line(&format_args!(
             "SIGNAL: stop, calling the handler in process {}",
             crate::kernel::process::current()
         ));
-        crate::kernel::process::set_interrupted(*context);
+        crate::kernel::signal::set_interrupted(*context);
         let at = context.rsp - 8;
         unsafe { core::ptr::write_volatile(at as *mut u64, restorer) };
         context.rsp = at;
@@ -354,12 +354,12 @@ pub fn interrupt_now(context: &mut crate::arch::Context) {
     // A program that asked to be called gets called: the handler runs on the
     // program's own stack, and the code the kernel puts under its return
     // address brings the program back to where it was interrupted.
-    if let Some((handler, restorer)) = crate::kernel::process::handler(SIGNAL_INTERRUPT) {
+    if let Some((handler, restorer)) = crate::kernel::signal::handler(SIGNAL_INTERRUPT) {
         crate::lib::print_line(&format_args!(
             "SIGNAL: interrupt, calling the handler in process {}",
             crate::kernel::process::current()
         ));
-        crate::kernel::process::set_interrupted(*context);
+        crate::kernel::signal::set_interrupted(*context);
         let at = context.rsp - 8;
         unsafe { core::ptr::write_volatile(at as *mut u64, restorer) };
         context.rsp = at;
