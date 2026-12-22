@@ -7,6 +7,7 @@
 pub mod binfmt_elf;
 pub mod exec;
 pub mod file;
+pub mod fs_struct;
 pub mod inode;
 pub mod ioctl;
 pub mod select;
