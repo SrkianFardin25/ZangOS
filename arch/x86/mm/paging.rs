@@ -8,29 +8,25 @@
 
 pub const WINDOW: u64 = 0x40_0000; // where a program is linked
 pub const WINDOW_BYTES: u64 = 0x80_0000;
-const WINDOW_SIZE: u64 = WINDOW_BYTES; // 8 MiB behind that address: the
-                                       // program, its heap and its mmap
-const PAGE: u64 = 4096;
-
-// Frames start above the kernel and are allocated a whole window at a time, so
-// a window never lands inside the 4-12 MiB range a program occupies: the kernel
-// can still reach a window's memory by its physical address, which is what the
-// loader copies through.
-const FRAME_START: u64 = 0x0180_0000; // 24 MiB: above the kernel and its stack
-const FRAME_END: u64 = 0x0780_0000; // 120 MiB of the 128 MiB the machine has
+pub(crate) const WINDOW_SIZE: u64 = WINDOW_BYTES; // 8 MiB behind that address: the
+                                                  // program, its heap and its mmap
+                                                  // Frames start above the kernel and are allocated a whole window at a time, so
+                                                  // a window never lands inside the 4-12 MiB range a program occupies: the kernel
+                                                  // can still reach a window's memory by its physical address, which is what the
+                                                  // loader copies through.
+                                                  // 24 MiB: above the kernel and its stack
+                                                  // 120 MiB of the 128 MiB the machine has
 
 const PRESENT: u64 = 0x1;
 const WRITABLE: u64 = 0x2;
 const USER: u64 = 0x4;
 const LARGE: u64 = 0x80;
 
-static mut NEXT_FRAME: u64 = FRAME_START;
 // A freed run of frames, kept as a list: the first word of the run is the next
 // run, the second how many frames this one is. Without it a program that forks
 // a hundred times runs the machine out of memory, because nothing ever came
+use crate::mm::page_alloc::{frames, release, FRAME_END, PAGE};
 // back.
-static mut FREE: u64 = 0;
-
 #[derive(Clone, Copy)]
 pub struct Space {
     pub pml4: u64,
@@ -105,66 +101,10 @@ pub fn physical(space: &Space, address: u64) -> u64 {
     space.window + address.saturating_sub(WINDOW)
 }
 
-/// Gives a run of frames back, to be handed out again.
-fn release(start: u64, count: u64) {
-    unsafe {
-        *(start as *mut u64) = FREE;
-        *((start + 8) as *mut u64) = count;
-        FREE = start;
-    }
-}
-
 /// Gives a whole address space back: its window and its page tables.
 pub fn destroy(space: Space) {
     release(space.window, WINDOW_SIZE / PAGE);
     release(space.pml4, 3);
-}
-
-fn zero(start: u64, size: u64) {
-    let mut at = start;
-    while at < start + size {
-        unsafe {
-            core::ptr::write_volatile(at as *mut u64, 0);
-        }
-        at += 8;
-    }
-}
-
-/// Hands out zeroed frames, one 2 MiB window at a time.
-fn frames(count: u64) -> Option<u64> {
-    let size = count * PAGE;
-    unsafe {
-        // A run that came back is used before fresh memory is taken.
-        let mut link: *mut u64 = core::ptr::addr_of_mut!(FREE);
-        while *link != 0 {
-            let run = *link;
-            let available = *((run + 8) as *const u64);
-            if available >= count {
-                if available == count {
-                    *link = *(run as *const u64);
-                } else {
-                    let rest = run + size;
-                    *(rest as *mut u64) = *(run as *const u64);
-                    *((rest + 8) as *mut u64) = available - count;
-                    *link = rest;
-                }
-                zero(run, size);
-                return Some(run);
-            }
-            link = run as *mut u64;
-        }
-        let mut start = NEXT_FRAME;
-        if size >= WINDOW_SIZE {
-            start = start.div_ceil(WINDOW_SIZE) * WINDOW_SIZE;
-        }
-        let end = start + size;
-        if end > FRAME_END {
-            return None;
-        }
-        NEXT_FRAME = end;
-        zero(start, size);
-        Some(start)
-    }
 }
 
 unsafe fn write(at: u64, value: u64) {
