@@ -170,6 +170,17 @@ pub fn space() -> Space {
     unsafe { (*entry(running())).space }
 }
 
+/// Swaps the running process's address space for another one and gives the
+/// old one back, so the caller can free it.
+pub fn replace_space(space: Space) -> Space {
+    unsafe {
+        let slot = entry(running());
+        let old = (*slot).space;
+        (*slot).space = space;
+        old
+    }
+}
+
 /// Records where the running program was, so the kernel can bring it back.
 pub fn save(context: &Context) {
     unsafe {

@@ -10,6 +10,8 @@ pub use crate::arch::abi::*;
 pub const SYS_WAIT4: u64 = 61;
 
 const ENOENT: i64 = -2;
+const ENOEXEC: i64 = -8;
+const EIO: i64 = -5;
 const ENAMETOOLONG: i64 = -36;
 /// access(2) and its two relatives, and the permissions a program can ask about.
 const SYS_ACCESS: u64 = 21;
@@ -306,8 +308,17 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
         list[slot] = core::str::from_utf8(argument).unwrap_or("");
     }
     let args: &[&str] = &list[..count.max(1)];
-    match crate::fs::binfmt_elf::load(index, &crate::kernel::process::space()) {
+    // The new image is built in a space of its own: if anything goes wrong the
+    // program that called execve keeps the memory it had, instead of running on
+    // in a half-written window.
+    let Some(fresh) = crate::arch::paging::create() else {
+        return ENOMEM as u64;
+    };
+    match crate::fs::binfmt_elf::load(index, &fresh) {
         Ok(loaded) => {
+            let old = crate::kernel::process::replace_space(fresh);
+            crate::arch::paging::enter(&fresh);
+            crate::arch::paging::destroy(old);
             reset();
             // The old program's thread pointer points into memory the new
             // program has just overwritten. A new program starts with none and
@@ -332,8 +343,17 @@ fn execve(path: *const u8, length: usize, argv: u64) -> u64 {
             crate::arch::usermode::enter_at(loaded.entry, stack)
         }
         Err(reason) => {
+            crate::arch::paging::destroy(fresh);
             crate::lib::print_line(&format_args!("EXEC: {}", reason));
-            ENOENT as u64
+            // The reason decides what the caller is told: a file that is not a
+            // program is not the same as a disk that could not be read, and
+            // neither of them is "not found".
+            let code = match reason {
+                "no such file" => ENOENT,
+                "a read past the end of the file" => EIO,
+                _ => ENOEXEC,
+            };
+            code as u64
         }
     }
 }
