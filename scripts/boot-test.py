@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 36 entries on the disk",
+    "FS: 37 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -805,6 +805,33 @@ SESSIONS = [
         "absent": [
             "priority: shares were even",
             "priority: raise allowed",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
+        # A stop is news only to a parent that asked for it. The child is in the
+        # foreground group and the stop character is typed at it; the parent is
+        # waiting with wait4 and no WUNTRACED, so it must not come back with the
+        # stop, only with the exit that follows the continue.
+        "name": "wuntraced",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "w", "u", "n", "t", "r", "a", "c", "e", "d", "ret",
+            "wait:wuntraced: waiting",
+            "ctrl-z",
+        ],
+        "expect": [
+            "wuntraced: child running",
+            "wuntraced: waiting",
+            "wuntraced: wait4 waited for the exit",
+            "wuntraced: done",
+        ],
+        "absent": [
+            "wuntraced: wait4 reported a stop",
             "unknown number",
             "not found",
         ],

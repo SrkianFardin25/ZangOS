@@ -13,8 +13,10 @@ use crate::kernel::process::{current, entry, running, CURRENT, EMPTY, MAX, NO_CH
 /// `status_at` and its pid comes back. If it has not run yet, the kernel gives
 /// it the machine and this call does not return here.
 pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64 {
-    // WNOHANG: ask, do not wait.
+    // WNOHANG: ask, do not wait. WUNTRACED: also report a child that stops, not
+    // only one that ends (linux-7.3.10/kernel/exit.c, `wait_consider_task`).
     let no_hang = options & 1 != 0;
+    let untraced = options & crate::kernel::process::WUNTRACED != 0;
     let me = current();
     let mut found = None;
     for index in 0..MAX {
@@ -25,9 +27,19 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         if wanted > 0 && process.pid as i64 != wanted {
             continue;
         }
-        if process.exited || process.stopped {
+        if process.exited {
             found = Some(index);
             break;
+        }
+        // A stopped child is only a child this call has something to say about
+        // when the caller asked to hear about stops. Without WUNTRACED the
+        // parent keeps waiting for the child to end.
+        if process.stopped {
+            if untraced {
+                found = Some(index);
+                break;
+            }
+            continue;
         }
         found.get_or_insert(index);
     }
@@ -45,6 +57,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
                 let parent = entry(running());
                 (*parent).waiting = true;
                 (*parent).waiting_on = 0;
+                (*parent).wait_options = options;
                 (*parent).context = *context;
             }
             crate::kernel::sched::block(context)
@@ -80,6 +93,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         unsafe {
             let parent = entry(running());
             (*parent).status_at = status_at;
+            (*parent).wait_options = options;
         }
         crate::kernel::sched::block_on(context, child.pid)
     }
@@ -87,6 +101,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         let parent = entry(running());
         (*parent).waiting = true;
         (*parent).waiting_on = child.pid;
+        (*parent).wait_options = options;
         (*parent).status_at = status_at;
         (*parent).context = *context;
         // The timer must not fall between setting CURRENT and `resume_at`: it

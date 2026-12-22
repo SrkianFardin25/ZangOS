@@ -81,6 +81,11 @@ pub(crate) struct Process {
     pub(crate) status: i64,
     pub(crate) waiting: bool,
     pub(crate) waiting_on: u64,
+    /// What the parent asked to hear about when it went to wait: a stop is news
+    /// only to a parent that passed WUNTRACED (linux-7.3.10/kernel/exit.c,
+    /// `wait_consider_task`, which decides from `wo->wo_flags` whether a
+    /// stopped child is reported).
+    pub(crate) wait_options: u64,
     /// The tick at which a sleeping process is to be woken, or zero when it is
     /// not asleep.
     pub(crate) sleeping_until: u64,
@@ -137,6 +142,7 @@ pub(crate) const EMPTY: Process = Process {
     status: 0,
     waiting: false,
     waiting_on: 0,
+    wait_options: 0,
     sleeping_until: 0,
     status_at: 0,
     space: Space { pml4: 0, window: 0 },
@@ -158,6 +164,10 @@ pub(crate) const EMPTY: Process = Process {
 /// The weight of a process at nice 0, which is what a charge is measured
 /// against.
 pub(crate) const NICE_0_LOAD: u64 = 1024;
+
+/// The flag a parent passes to `wait4` when it wants to hear about a child that
+/// stops, not only about one that ends.
+pub(crate) const WUNTRACED: u64 = 2;
 
 pub(crate) const MAX: usize = 4;
 /// How much room a process gets on the kernel side. A system call goes through
@@ -378,6 +388,10 @@ pub fn end_at(index: usize, status: i64) {
         if parent.waiting_on != me.pid {
             continue;
         }
+        // Only a parent that asked to hear about stops hears about this one.
+        if parent.wait_options & WUNTRACED == 0 {
+            continue;
+        }
         unsafe {
             if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
                 let at = paging::physical(&parent.space, parent.status_at);
@@ -494,7 +508,8 @@ pub fn parent_pid() -> u64 {
 }
 
 /// Stops a process the terminal asked to stop, and gives the machine away. A
-/// parent waiting for it gets the news, the way it gets an exit.
+/// parent waiting for it gets the news, the way it gets an exit, when it asked
+/// to hear about stops.
 pub fn stop(context: &Context, status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
@@ -509,6 +524,12 @@ pub fn stop(context: &Context, status: i64) -> ! {
             continue;
         }
         if parent.waiting_on != me.pid {
+            continue;
+        }
+        // A stop is news only to a parent that asked for it with WUNTRACED. A
+        // parent that did not is still waiting for the child to end, and the
+        // news it gets then is the exit.
+        if parent.wait_options & WUNTRACED == 0 {
             continue;
         }
 
