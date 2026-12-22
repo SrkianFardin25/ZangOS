@@ -446,6 +446,10 @@ pub fn signal_group(group: u64, interrupt: bool, stop: bool, from_program: bool)
     if !interrupt && !stop {
         return;
     }
+    // A process that is waiting for a pipe or a child has to come back to hear
+    // the signal: a wait in Linux ends with EINTR for exactly this reason, and a
+    // process that never runs again would never see it.
+    crate::kernel::sched::wait::wake_everyone();
     let me = running();
     for index in 0..MAX {
         // The process the interrupt caught in its own program is left to the

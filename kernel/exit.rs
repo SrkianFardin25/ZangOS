@@ -138,6 +138,8 @@ pub fn exit(status: i64) -> ! {
         if parent.waiting_on != me.pid {
             continue;
         }
+        // The parent leaves the wait queue the same way any other waiter does.
+        crate::kernel::sched::wait::remove(other);
         unsafe {
             // The parent asked for the status at an address in its own program.
             // Anything else is a stale record from a wait that has already been

@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 37 entries on the disk",
+    "FS: 38 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -805,6 +805,31 @@ SESSIONS = [
         "absent": [
             "priority: shares were even",
             "priority: raise allowed",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
+        # One byte wakes one reader: the one that has been waiting longest. A
+        # wakeup that woke everyone would let both readers take a byte out of a
+        # single write.
+        "name": "waitq",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "w", "a", "i", "t", "q", "ret",
+        ],
+        "expect": [
+            "waitq: A got 1",
+            "waitq: one woke for one byte",
+            "waitq: B got 2",
+            "waitq: done",
+        ],
+        "absent": [
+            "waitq: both woke for one byte",
+            "waitq: A got 2",
             "unknown number",
             "not found",
         ],

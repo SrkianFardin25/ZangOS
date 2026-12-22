@@ -5,5 +5,6 @@
 //! This kernel has one policy so far, and it is in `core`.
 
 pub mod core;
+pub mod wait;
 
 pub use core::*;

@@ -26,6 +26,7 @@ USERCOPY_BIN="target/usercopy-linux"
 WRITEV_BIN="target/writev-linux"
 CHMOD_BIN="target/chmod-linux"
 PRIORITY_BIN="target/priority-linux"
+WAITQ_BIN="target/waitq-linux"
 WUNTRACED_BIN="target/wuntraced-linux"
 BUSYBOX="target/busybox"
 
@@ -42,7 +43,7 @@ build() {
 # The program that runs on both systems: built for Linux, with the Linux
 # system-call ABI and no libc.
 build_user() {
-    for program in hello probe chain forker sched writer dirs big ls signals plain dup tty grow sleepy access usercopy writev chmod priority wuntraced; do
+    for program in hello probe chain forker sched writer dirs big ls signals plain dup tty grow sleepy access usercopy writev chmod priority waitq wuntraced; do
         rustc --edition 2021 --target x86_64-unknown-linux-gnu -O -C panic=abort \
             -C link-arg=-nostartfiles -C link-arg=-nostdlib -C link-arg=-static \
             -C link-arg=-Ttext=0x400000 -o "target/$program-linux" "user/$program.rs"
@@ -53,7 +54,7 @@ image() {
     build
     build_user
     python3 scripts/fetch-busybox.py
-    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN" "$WRITER_BIN" "$DIRS_BIN" "$BIG_BIN" "$LS_BIN" "$SIGNALS_BIN" "$PLAIN_BIN" "$DUP_BIN" "$TTY_BIN" "$GROW_BIN" "$SLEEPY_BIN" "$ACCESS_BIN" "$USERCOPY_BIN" "$WRITEV_BIN" "$CHMOD_BIN" "$PRIORITY_BIN" "$WUNTRACED_BIN" "$BUSYBOX"
+    python3 scripts/mkimage.py "$KERNEL" "$IMAGE" "$USER_BIN" "$PROBE_BIN" "$CHAIN_BIN" "$FORKER_BIN" "$SCHED_BIN" "$WRITER_BIN" "$DIRS_BIN" "$BIG_BIN" "$LS_BIN" "$SIGNALS_BIN" "$PLAIN_BIN" "$DUP_BIN" "$TTY_BIN" "$GROW_BIN" "$SLEEPY_BIN" "$ACCESS_BIN" "$USERCOPY_BIN" "$WRITEV_BIN" "$CHMOD_BIN" "$PRIORITY_BIN" "$WAITQ_BIN" "$WUNTRACED_BIN" "$BUSYBOX"
 }
 
 case "${1:-build}" in
