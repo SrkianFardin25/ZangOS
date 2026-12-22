@@ -189,7 +189,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         }
         SYS_ACCESS => access(first as *const u8, second) as u64,
         SYS_FACCESSAT | SYS_FACCESSAT2 => access(second as *const u8, third) as u64,
-        SYS_MUNMAP => 0,
+        SYS_MUNMAP => munmap(first, second as usize) as u64,
         SYS_GETCWD => getcwd(first as *mut u8, second as usize),
         SYS_CHDIR => chdir(first as *const u8) as u64,
         SYS_MKDIR => make_directory(first as *const u8) as u64,
@@ -1712,6 +1712,28 @@ fn mmap(address: u64, length: usize, prot: u64, flags: u64, fd: u64, offset: u64
     }
     crate::kernel::process::set_mmap_top(start + rounded);
     start as i64
+}
+
+/// Gives back memory a program mapped. The pages come out of what the program
+/// has, and they are left clean: a later mapping may land on the same pages,
+/// and a mapping must never start out holding bytes from before.
+fn munmap(address: u64, length: usize) -> i64 {
+    let rounded = (length as u64).div_ceil(4096) * 4096;
+    let top = crate::kernel::process::mmap_top();
+    let end = address.checked_add(rounded);
+    if !address.is_multiple_of(4096)
+        || address < MMAP_START
+        || end.is_none()
+        || end.unwrap_or(0) > top
+    {
+        return EINVAL;
+    }
+    let end = end.unwrap_or(0);
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0, rounded as usize) };
+    if end == top {
+        crate::kernel::process::set_mmap_top(address);
+    }
+    0
 }
 
 fn brk(address: u64) -> u64 {
