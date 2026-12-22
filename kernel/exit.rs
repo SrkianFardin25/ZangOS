@@ -171,4 +171,3 @@ pub fn exit(status: i64) -> ! {
 fn encode(status: i64) -> i32 {
     ((status as i32) & 0xff) << 8
 }
-
