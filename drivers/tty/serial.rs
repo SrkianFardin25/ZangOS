@@ -26,6 +26,16 @@ pub fn write_byte(byte: u8) {
     Port(DATA).write(byte);
 }
 
+/// The next byte a person typed on this line, if one has arrived. The machine
+/// is reachable both ways: a program reads what is typed here the same as a key
+/// on the keyboard, and a test can type without a keyboard at all.
+pub fn read_byte() -> Option<u8> {
+    if Port(LSR).read() & 0x01 == 0 {
+        return None;
+    }
+    Some(Port(DATA).read())
+}
+
 pub fn write_str(s: &str) {
     for byte in s.bytes() {
         write_byte(byte);

@@ -384,6 +384,31 @@ pub fn available() -> bool {
 
 /// Turns the scancodes the keyboard queued into characters.
 pub fn poll() {
+    // A byte typed on the serial line is a character a program can read, the
+    // same as a key. A test that types over the line does not depend on the
+    // keyboard controller keeping up with a machine that is busy.
+    while let Some(byte) = crate::drivers::tty::serial::read_byte() {
+        let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
+        match byte {
+            b'\r' => {
+                push(b'\n');
+                console.complete = true;
+                if console.echo {
+                    write(b"\n");
+                }
+            }
+            b'\n' => {
+                push(b'\n');
+                console.complete = true;
+            }
+            _ => {
+                push(byte);
+                if console.echo {
+                    write(&[byte]);
+                }
+            }
+        }
+    }
     while let Some(scancode) = crate::arch::keyboard::pop() {
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         match scancode {
