@@ -409,7 +409,7 @@ pub fn poll() {
             }
         }
     }
-    while let Some(scancode) = crate::arch::keyboard::pop() {
+    while let Some(scancode) = crate::drivers::input::keyboard::pop() {
         let console = unsafe { &mut *core::ptr::addr_of_mut!(CONSOLE) };
         match scancode {
             LEFT_SHIFT | RIGHT_SHIFT => console.shift = true,

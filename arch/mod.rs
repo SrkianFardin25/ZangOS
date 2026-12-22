@@ -24,7 +24,7 @@ pub use x86::{
         usermode,
     },
     include::{abi, context::Context},
-    kernel::{gdt, interrupts, keyboard, pic, stack, timer},
+    kernel::{gdt, interrupts, pic, stack, timer},
     lib::port,
     mm::paging,
 };
