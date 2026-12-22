@@ -29,7 +29,7 @@ Two modes:
     --strict   only what we have: every folder of ours is where Linux keeps it,
                and inside a folder of ours the folder names are names Linux
                uses at that level. A folder that is ours by design (user/,
-               .github/, .cargo/, and the arch/x86_64 subtree, which the porting
+               .github/, .cargo/
                document explains) is allowed and reported as OURS. This is the
                gate: it exits 1 when something is in the wrong place, so a
                commit is caught before it is pushed.
@@ -57,9 +57,8 @@ import sys
 SKIP = {".git", "target", "artifacts", "node_modules", "__pycache__"}
 
 # Folders that are ours and have no place in Linux's tree: the test programs
-# (Linux has no user/), the repository's own machinery, and the arch/x86_64
-# subtree, which this kernel keeps apart where Linux has arch/x86.
-OURS = {"user", ".github", ".cargo", "arch/x86_64"}
+# (Linux has no user/) and the repository's own machinery.
+OURS = {"user", ".github", ".cargo"}
 
 
 def linux_from_tree(root):
@@ -265,7 +264,7 @@ def files(mine, linux, show_all):
     MODULE      a Rust module file (`mod.rs`): Rust's way of naming a folder's
                 module, which Linux has no equivalent of
     OURS        Linux has no source file with that stem: our own code
-    OURS BY DESIGN  a folder we keep on purpose (arch/x86_64, user/, scripts/)
+    OURS BY DESIGN  a folder we keep on purpose (user/, scripts/)
     """
     by_stem = {}
     for path in linux:

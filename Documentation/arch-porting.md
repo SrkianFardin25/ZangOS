@@ -1,6 +1,6 @@
 # Porting ZangOS to another architecture
 
-The kernel is split in two: everything under `arch/x86_64/` is about
+The kernel is split in two: everything under `arch/x86/` is about
 the machine, and everything else is about the system. A new architecture is a
 new folder under `arch/`, chosen in `arch/mod.rs`, that
 provides the items below. Nothing outside `arch/` contains assembly or writes to
@@ -31,7 +31,7 @@ implement them however its machine works. `arch/mod.rs` is the one file that
 names an architecture: it picks the folder and re-exports it, and it is the only
 file in the kernel with a `target_arch` condition.
 
-The boot page tables and the `PageTable` type are in `arch/x86_64/mm/paging.rs`,
+The boot page tables and the `PageTable` type are in `arch/x86/mm/paging.rs`,
 because a page table is a shape the instruction set defines.
 
 ### `abi` - the system-call numbers and where the arguments arrive
@@ -144,16 +144,16 @@ The split is honest about the machine, not about the ABI, and these are the
 places a second architecture would have to look at:
 
 - **The parts of a call the machine owns** are in
-  `arch/x86_64/entry/syscall.rs`: the thread-pointer call (`arch_prctl`), the
+  `arch/x86/entry/syscall.rs`: the thread-pointer call (`arch_prctl`), the
   name `uname` reports, and the return from a signal handler through the frame
   the machine saved. The kernel decides what a call means and what an error is;
   it names no register and no machine-specific call of its own.
 - **The system-call numbers are the machine's ABI**, and they come from the arch
-  layer: `arch/x86_64/include/abi.rs` holds the numbers (`read` is 0, `write` is
+  layer: `arch/x86/include/abi.rs` holds the numbers (`read` is 0, `write` is
   1, `mkdir` is 83) and `arguments(&Context)` says which register each argument
   arrives in. `kernel/syscall.rs` names neither. A machine that numbers its
   calls differently supplies its own `abi` module.
-- **The initial stack layout in `arch/x86_64/kernel/stack.rs`** is the Linux process
+- **The initial stack layout in `arch/x86/kernel/stack.rs`** is the Linux process
   start: `argc`, `argv`, `envp`, `auxv` and the `AT_*` entries, with the pointer
   the ABI names in the registers. It is Linux-generic but not
   architecture-generic.
