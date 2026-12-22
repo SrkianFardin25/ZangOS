@@ -137,7 +137,8 @@ Four keys do something:
 - `scripts/boot-test.py` — boots the image in QEMU and checks what it does
 - `x` — `build`, `image`, `run`, `test`, `fmt`, `clippy`, `clean`
 - `Documentation/` — notes that are not a milestone: `arch-porting.md` says what a second
-  architecture has to implement, `where-code-goes.md` says where new code belongs
+  architecture has to implement, `where-code-goes.md` says where new code belongs,
+  `os-map.md` maps every area of the system to where it stands and what is missing
 - `PROGRESS.md` — what each milestone proved and how
 
 ## License
