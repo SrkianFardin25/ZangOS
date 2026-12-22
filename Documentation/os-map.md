@@ -210,10 +210,14 @@ Linux.
 
 - **Linux:** `kernel/sched/` 54 files, 30 folders.
 - **Ours:** `kernel/sched/core.rs`, `kernel/sched/mod.rs`.
-- **Status:** partial. Round-robin on the timer tick, a sleep list woken by
-  `wake_due`, and a yield when a ring-3 program is interrupted.
-- **Missing:** no priorities, no fair scheduling, no per-CPU run queues, no
-  load balancing, no real-time classes, no idle task accounting.
+- **Status:** partial. Fair scheduling over the process table: every process has
+  a nice value and a weight, the time it uses is charged to a running total by
+  weight (`calc_delta_fair`), and the runnable process with the smallest total
+  runs next. The timer preempts a ring-3 program, `wake_due` ends sleeps, and
+  `nice`/`getpriority`/`setpriority` (34, 140, 141) change a priority.
+- **Missing:** no per-CPU run queues, no load balancing, no real-time classes,
+  no idle task accounting, and no separate wait queue: a wakeup still wakes
+  everything waiting rather than choosing one.
 - **Next step:** a proper wait queue with a wakeup that picks the longest
   sleeper first. Done = the `sched` session shows two sleepers waking in the
   order they asked, over 10 runs.
@@ -224,8 +228,8 @@ Linux.
 - **Linux:** 423 entries in `arch/x86/entry/syscalls/syscall_64.tbl`.
 - **Ours:** 57 dispatch arms in `kernel/syscall.rs`.
 - **Status:** partial, 57 of 423 (13%).
-- **Missing:** the calls BusyBox and coreutils still need: `chmod`, `chown`,
-  `statfs`, `sendfile`, `splice`, `utimensat`, `readlinkat` corner cases,
+- **Missing:** the calls BusyBox and coreutils still need: `statfs`, `splice`,
+  `utimensat`, `readlinkat` corner cases,
   `getdents` variants, `waitid`, `prlimit64`, `arch_prctl` beyond `FS`.
 - **Next step:** add the calls the next BusyBox applet fails on, one applet at
   a time, each with a boot-test line. Done = `busybox --list` runs every applet
@@ -235,13 +239,17 @@ Linux.
 ## 16. Permissions: chmod, uid/gid
 
 - **Linux:** `fs/open.c`, `fs/stat.c`, `kernel/sys.c`, `fs/namei.c`.
-- **Ours:** none. `struct stat` carries a mode (`kernel/syscall.rs:1080`) but
-  nothing checks it.
-- **Status:** not started (issue #53).
-- **Missing:** uids and gids on processes and inodes, the permission check in
-  `open`/`exec`/`access`, `chmod`/`chown`, setuid.
-- **Next step:** a real mode check in `open`. Done = a file with mode 0000
-  refuses to open for a non-root process, proven in a boot session.
+- **Ours:** `fs/inode.rs` (`may`, `set_mode`, `set_owner`), the mode and owner
+  on every entry, and `chmod`/`chown` and their relatives in
+  `kernel/syscall.rs`.
+- **Status:** done for the modes this filesystem holds. Every entry carries a
+  mode and an owner, `open`/`execve`/`access` check them the way
+  `generic_permission` does, and `chmod`/`fchmod`/`fchmodat`,
+  `chown`/`fchown`/`fchownat` change them. Proven by the `chmod` boot session.
+- **Missing:** no ACLs, no setuid/setgid bits taking effect, no capability
+  model beyond "uid 0 is root".
+- **Next step:** the setuid bit on exec, so a program can run as its owner.
+  Done = a boot session where a setuid program reports the owner's uid.
 - **Depends on:** VFS/FS, process.
 
 ## 17. Networking

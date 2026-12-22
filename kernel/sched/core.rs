@@ -11,21 +11,42 @@ use crate::arch::paging::{self, Space};
 use crate::arch::Context;
 use crate::kernel::process::{self, entry, Process, MAX};
 
-/// The next slot after `from` that could run: in use, not ended, not waiting.
+/// Whether a process could run now: in use, not ended, not waiting, not
+/// stopped, not asleep.
+fn runnable(process: &Process) -> bool {
+    process.used
+        && !process.exited
+        && !process.waiting
+        && !process.stopped
+        && process.sleeping_until == 0
+}
+
+/// The process that should run next: the runnable one that has used the least
+/// of the machine for what it is owed, and among equals the one after `from` so
+/// that two equal processes take turns. That is the choice fair scheduling
+/// makes (linux-7.3.10/kernel/sched/fair.c:2225, `update_curr` keeps the
+/// running total, and the entity with the smallest one is picked next).
 pub fn next_runnable(from: usize) -> Option<usize> {
+    let mut best: Option<usize> = None;
     for step in 1..=MAX {
         let index = (from + step) % MAX;
         let process = unsafe { *entry(index) };
-        if process.used
-            && !process.exited
-            && !process.waiting
-            && !process.stopped
-            && process.sleeping_until == 0
-        {
-            return Some(index);
+        if !runnable(&process) {
+            continue;
         }
+        best = match best {
+            None => Some(index),
+            Some(taken) => {
+                let other = unsafe { *entry(taken) };
+                if process.vruntime < other.vruntime {
+                    Some(index)
+                } else {
+                    Some(taken)
+                }
+            }
+        };
     }
-    None
+    best
 }
 
 /// Gives the machine to a process: its own thread pointer first, then its
@@ -106,6 +127,10 @@ pub fn preempt(context: Context) -> Option<(Space, usize)> {
     unsafe {
         (*entry(me)).context = context;
     }
+    // The tick this process just used is charged to it before anyone is chosen,
+    // or the process that has been running longest would look as cheap as one
+    // that has not run at all.
+    process::charge(1, process::weight(process::nice()));
     let index = next_runnable(me)?;
     if index == me {
         return None;
