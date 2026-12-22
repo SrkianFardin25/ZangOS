@@ -169,6 +169,10 @@ pub(crate) const NICE_0_LOAD: u64 = 1024;
 /// stops, not only about one that ends.
 pub(crate) const WUNTRACED: u64 = 2;
 
+/// The signal that stops a process and cannot be caught or ignored
+/// (linux-7.3.10/include/uapi/asm-generic/signal.h: SIGSTOP is 19).
+pub(crate) const SIGSTOP: u64 = 19;
+
 pub(crate) const MAX: usize = 4;
 /// How much room a process gets on the kernel side. A system call goes through
 /// the stub, the dispatch and one handler; 16 KiB is far more than any of them

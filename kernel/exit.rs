@@ -18,7 +18,11 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
     let no_hang = options & 1 != 0;
     let untraced = options & crate::kernel::process::WUNTRACED != 0;
     let me = current();
-    let mut found = None;
+    // `news` is a child this call has something to say about; `any` is a child
+    // it has none about, which is still a reason to wait rather than to answer
+    // that there is no child at all.
+    let mut news = None;
+    let mut any = None;
     for index in 0..MAX {
         let process = unsafe { *entry(index) };
         if !process.used || process.parent != me {
@@ -28,7 +32,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
             continue;
         }
         if process.exited {
-            found = Some(index);
+            news = Some(index);
             break;
         }
         // A stopped child is only a child this call has something to say about
@@ -36,17 +40,32 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         // parent keeps waiting for the child to end.
         if process.stopped {
             if untraced {
-                found = Some(index);
+                news = Some(index);
                 break;
             }
+            any.get_or_insert(index);
             continue;
         }
-        found.get_or_insert(index);
+        any.get_or_insert(index);
     }
-    let Some(index) = found else {
+    let Some(index) = news.or(any) else {
         return NO_CHILD;
     };
     let child = unsafe { *entry(index) };
+    // A stopped child that this call was not asked about: there is nothing to
+    // say yet, so a caller that did not want to wait is told so and one that did
+    // keeps waiting for the child to end.
+    if child.stopped && !untraced {
+        if no_hang {
+            return 0;
+        }
+        unsafe {
+            let parent = entry(running());
+            (*parent).status_at = status_at;
+            (*parent).wait_options = options;
+        }
+        crate::kernel::sched::block_on(context, child.pid)
+    }
     if child.stopped {
         if child.stop_reported {
             // Already told: there is no more news about this stop.

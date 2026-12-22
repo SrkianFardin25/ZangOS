@@ -192,6 +192,17 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
                     continue;
                 }
                 found = true;
+                // A stop is the one other signal this kernel acts on: Linux
+                // stops the task from the signal path (`do_signal_stop`,
+                // linux-7.3.10/kernel/signal.c), and SIGSTOP is the signal that
+                // cannot be caught or ignored, so a program that sends it means
+                // it.
+                if second == crate::kernel::process::SIGSTOP {
+                    crate::kernel::process::stop_at(
+                        index,
+                        ((crate::kernel::process::SIGSTOP as i64) << 8) | 0x7f,
+                    );
+                }
                 if second == 18 {
                     crate::kernel::process::continue_process(crate::kernel::process::pid_at(index));
                 }
