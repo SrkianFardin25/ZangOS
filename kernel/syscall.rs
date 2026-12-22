@@ -192,6 +192,17 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
                     continue;
                 }
                 found = true;
+                // A stop is the one other signal this kernel acts on: Linux
+                // stops the task from the signal path (`do_signal_stop`,
+                // linux-7.3.10/kernel/signal.c), and SIGSTOP is the signal that
+                // cannot be caught or ignored, so a program that sends it means
+                // it.
+                if second == crate::kernel::process::SIGSTOP {
+                    crate::kernel::process::stop_at(
+                        index,
+                        ((crate::kernel::process::SIGSTOP as i64) << 8) | 0x7f,
+                    );
+                }
                 if second == 18 {
                     crate::kernel::process::continue_process(crate::kernel::process::pid_at(index));
                 }
@@ -1443,8 +1454,11 @@ pub fn pipe_drop(entry: &OpenFile) {
         if pipe.readers == 0 && pipe.writers == 0 {
             pipe.used = false;
         }
+        // Everyone waiting on this pipe has to hear that an end is gone: a
+        // reader that was waiting learns there is no more to come, and a writer
+        // with nobody to read is told so.
+        crate::kernel::sched::wake_all(crate::kernel::sched::wait::pipe_token(entry.pipe));
     }
-    crate::kernel::sched::wake_waiters();
 }
 
 /// Makes a pipe and puts the two ends in the program's table: the reader first,
@@ -1536,17 +1550,19 @@ pub(crate) fn pipe_read(
             pipe.tail = (pipe.tail + 1) % PIPE_SIZE;
             copied += 1;
         }
-        crate::kernel::sched::wake_waiters();
+        crate::kernel::sched::wake_one(crate::kernel::sched::wait::pipe_token(which));
         return copied as i64;
     }
     // Nothing in it and nobody left to write: the end of the data.
     if pipe.writers == 0 {
         return 0;
     }
-    // Someone is still writing: wait, and start this call again when there is
-    // something to read.
+    // Someone is still writing: wait on this pipe's own token, and start this
+    // call again when there is something to read. Waiting on the pipe and not on
+    // "anything" is what keeps one byte for one reader: a write wakes one
+    // waiter, the one that has been waiting longest.
     context.rip -= 2;
-    crate::kernel::sched::block(context)
+    crate::kernel::sched::block_on(context, crate::kernel::sched::wait::pipe_token(which))
 }
 
 pub(crate) fn pipe_write(
@@ -1570,7 +1586,9 @@ pub(crate) fn pipe_write(
         pipe.head = (pipe.head + 1) % PIPE_SIZE;
         written += 1;
     }
-    crate::kernel::sched::wake_waiters();
+    // One byte for one reader: the wakeup takes the reader that has been
+    // waiting longest, and the others stay asleep until there is more.
+    crate::kernel::sched::wake_one(crate::kernel::sched::wait::pipe_token(which));
     if written < count {
         if written > 0 {
             // Part of it went in: answer with that, the way Linux answers for a

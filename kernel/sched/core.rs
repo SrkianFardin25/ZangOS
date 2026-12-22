@@ -75,6 +75,10 @@ pub fn block_on(context: &Context, waiting_on: u64) -> ! {
         (*me).waiting_on = waiting_on;
         (*me).context = *context;
     }
+    // The process joins the queue in the order it asked, so the wakeup that
+    // picks one waiter can pick the one that has waited longest
+    // (linux-7.3.10/kernel/sched/wait.c:19, `add_wait_queue`).
+    crate::kernel::sched::wait::add(process::running(), waiting_on);
     loop {
         // A signal typed at the terminal is for a group of processes, and one
         // of them may be blocked here, on a pipe or on a child: it is handed to
@@ -99,20 +103,14 @@ pub fn block_on(context: &Context, waiting_on: u64) -> ! {
     }
 }
 
-/// Wakes every process that is waiting for something other than a child.
-pub fn wake_waiters() {
-    for index in 0..MAX {
-        unsafe {
-            let process = entry(index);
-            if (*process).used
-                && (*process).waiting
-                && (*process).waiting_on == 0
-                && (*process).sleeping_until == 0
-            {
-                (*process).waiting = false;
-            }
-        }
-    }
+/// Wakes one process waiting for this token, the one that asked first.
+pub fn wake_one(token: u64) -> bool {
+    crate::kernel::sched::wait::wake_one(token)
+}
+
+/// Wakes everything waiting for this token.
+pub fn wake_all(token: u64) -> usize {
+    crate::kernel::sched::wait::wake_all(token)
 }
 
 /// Hands the machine to the next runnable process, if there is one. Called from

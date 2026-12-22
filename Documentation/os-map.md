@@ -216,11 +216,12 @@ Linux.
   runs next. The timer preempts a ring-3 program, `wake_due` ends sleeps, and
   `nice`/`getpriority`/`setpriority` (34, 140, 141) change a priority.
 - **Missing:** no per-CPU run queues, no load balancing, no real-time classes,
-  no idle task accounting, and no separate wait queue: a wakeup still wakes
-  everything waiting rather than choosing one.
-- **Next step:** a proper wait queue with a wakeup that picks the longest
-  sleeper first. Done = the `sched` session shows two sleepers waking in the
-  order they asked, over 10 runs.
+  no idle task accounting. There is a wait queue now (`kernel/sched/wait.rs`):
+  a pipe write wakes one reader, the one that has been waiting longest, and a
+  signal wakes every waiter.
+- **Next step:** a per-CPU run queue, so the choice of who runs next does not
+  walk one table of four slots. Done = a session where two processors each run
+  their own process without the other's slot being considered.
 - **Depends on:** process, timer.
 
 ## 15. System-call completeness

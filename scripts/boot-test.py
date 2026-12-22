@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 36 entries on the disk",
+    "FS: 38 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -805,6 +805,59 @@ SESSIONS = [
         "absent": [
             "priority: shares were even",
             "priority: raise allowed",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
+        # One byte wakes one reader: the one that has been waiting longest. A
+        # wakeup that woke everyone would let both readers take a byte out of a
+        # single write.
+        "name": "waitq",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "w", "a", "i", "t", "q", "ret",
+        ],
+        "expect": [
+            "waitq: A got 1",
+            "waitq: one woke for one byte",
+            "waitq: B got 2",
+            "waitq: done",
+        ],
+        "absent": [
+            "waitq: both woke for one byte",
+            "waitq: A got 2",
+            "unknown number",
+            "not found",
+        ],
+    },
+    {
+        # A stop is news only to a parent that asked for it. The child is stopped
+        # with kill(SIGSTOP) — the one signal that cannot be caught or ignored —
+        # and the parent hears about it with WUNTRACED and not without, then gets
+        # the exit once the child is continued.
+        "name": "stopkill",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "s", "t", "o", "p", "k", "i", "l", "l", "ret",
+        ],
+        "expect": [
+            "stopkill: child running",
+            "stopkill: the child stopped",
+            "stopkill: no stop without WUNTRACED",
+            "stopkill: the exit came after the continue",
+            "stopkill: done",
+        ],
+        "absent": [
+            "stopkill: the child is still running",
+            "stopkill: the stop came without WUNTRACED",
+            "stopkill: kill failed",
             "unknown number",
             "not found",
         ],
