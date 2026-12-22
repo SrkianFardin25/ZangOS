@@ -25,6 +25,9 @@ const EBUSY: i64 = -16;
 const EBADF: i64 = -9;
 const ENOMEM: i64 = -12;
 const ENOSYS: i64 = -38;
+/// The answer Linux gives when a buffer a program named is not memory the
+/// program owns (linux-7.3.10/fs/read_write.c:564 for a read, :677 for a write).
+const EFAULT: i64 = -14;
 const EPERM: i64 = -1;
 
 /// The one user this machine has, and its group. Not zero: a program that asks
@@ -115,12 +118,35 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
     let (first, second, third, fourth) = (arguments[0], arguments[1], arguments[2], arguments[3]);
     let (fifth, sixth) = (arguments[4], arguments[5]);
     match number {
-        SYS_WRITE => write(context, first, second as *const u8, third as usize) as u64,
-        SYS_READ => read(context, first, second as *mut u8, third as usize) as u64,
+        SYS_WRITE => {
+            if !crate::arch::paging::access_ok(second, third) {
+                EFAULT as u64
+            } else {
+                write(context, first, second as *const u8, third as usize) as u64
+            }
+        }
+        // The buffer has to be the program's own memory before a byte is
+        // moved: without the check a program could name the kernel's memory as
+        // its buffer and have the kernel write into it, or read it out.
+        SYS_READ => {
+            if !crate::arch::paging::access_ok(second, third) {
+                EFAULT as u64
+            } else {
+                read(context, first, second as *mut u8, third as usize) as u64
+            }
+        }
         SYS_OPEN => open(first as *const u8, second) as u64,
         SYS_OPENAT => open(second as *const u8, third) as u64,
         SYS_SENDFILE => sendfile(context, first, second, fourth as usize) as u64,
-        SYS_WRITEV => writev(context, first, second as *const u8, third as usize) as u64,
+        SYS_WRITEV => {
+            // The array of vectors is a program buffer too, and it is read
+            // before any of the vectors in it is looked at.
+            if !crate::arch::paging::access_ok(second, third.saturating_mul(16)) {
+                EFAULT as u64
+            } else {
+                writev(context, first, second as *const u8, third as usize) as u64
+            }
+        }
         SYS_FCNTL => fcntl(first, second, third) as u64,
         SYS_GETPPID => crate::kernel::process::parent_pid(),
         // One process group, the one this process is in. A shell that believes
