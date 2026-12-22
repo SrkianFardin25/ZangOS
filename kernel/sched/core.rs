@@ -57,6 +57,10 @@ pub fn block_on(context: &Context, waiting_on: u64) -> ! {
     loop {
         if let Some(index) = next_runnable(process::running()) {
             unsafe {
+                // The switch is one step: no timer between choosing the next
+                // process and giving it the machine, or its registers land in
+                // the slot of the process that is being put to sleep.
+                core::arch::asm!("cli", options(nomem, nostack));
                 process::set_running(index);
                 let next = *entry(index);
                 paging::enter(&next.space);
@@ -119,6 +123,10 @@ pub fn sleep(context: &Context, until: u64) -> ! {
     loop {
         if let Some(index) = next_runnable(process::running()) {
             unsafe {
+                // The switch is one step: no timer between choosing the next
+                // process and giving it the machine, or its registers land in
+                // the slot of the process that is being put to sleep.
+                core::arch::asm!("cli", options(nomem, nostack));
                 process::set_running(index);
                 let next = *entry(index);
                 paging::enter(&next.space);

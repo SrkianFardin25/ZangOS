@@ -503,6 +503,12 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         (*parent).waiting_on = child.pid;
         (*parent).status_at = status_at;
         (*parent).context = *context;
+        // From here to the switch the machine must not change hands. The timer
+        // would take the parent's registers and save them in the slot that is
+        // being handed to the child, and the child would wake up as its own
+        // parent. `resume_at` puts the interrupt flag back from the context it
+        // resumes, so the machine is not left deaf.
+        core::arch::asm!("cli", options(nomem, nostack));
         CURRENT = index;
         paging::enter(&child.space);
     }
@@ -544,6 +550,9 @@ pub fn exit(status: i64) -> ! {
             (*back).waiting = false;
             (*back).status_at = 0;
             (*back).context.rax = me.pid;
+            // The same window as in wait: a timer here would save the
+            // registers of the process that is ending into the parent's slot.
+            core::arch::asm!("cli", options(nomem, nostack));
             CURRENT = other;
             paging::enter(&parent.space);
             // This process has been waited for: its slot is free and its
