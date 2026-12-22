@@ -65,6 +65,7 @@ SESSIONS = [
             "probe: read after the pool 0",
             "probe: uid 1000",
             "probe: uname 0 Linux",
+            "probe: writev 10",
             "probe: tid 1",
             "probe: pid 1",
             "probe: ok",
