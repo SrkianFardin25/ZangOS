@@ -14,6 +14,8 @@
 use crate::arch::paging::{self, Space};
 
 pub use crate::arch::Context;
+pub use crate::fs::fs_struct::{cwd, fds, fs_base, set_cwd, set_fs_base};
+pub use crate::mm::mmap::{heap_top, mmap_top, set_heap_top, set_mmap_top};
 
 const NO_CONTEXT: Context = Context {
     rax: 0,
@@ -261,31 +263,6 @@ pub fn stop(context: &Context, status: i64) -> ! {
     crate::kernel::sched::block(context)
 }
 
-/// The thread pointer of the running process.
-pub fn fs_base() -> u64 {
-    unsafe { (*entry(running())).fs_base }
-}
-
-/// The directory the running process is working in.
-pub fn cwd() -> u32 {
-    unsafe { (*entry(running())).cwd }
-}
-
-pub fn set_cwd(at: u32) {
-    unsafe {
-        (*entry(running())).cwd = at;
-    }
-}
-
-/// Remembers the thread pointer of the running process, so it survives a
-/// switch to another one.
-pub fn set_fs_base(base: u64) {
-    unsafe {
-        (*entry(running())).fs_base = base;
-    }
-    crate::arch::usermode::set_fs_base(base);
-}
-
 /// Continues a stopped process, so it carries on where it was stopped.
 pub fn continue_process(pid: u64) {
     for index in 0..MAX {
@@ -300,32 +277,5 @@ pub fn continue_process(pid: u64) {
                 ));
             }
         }
-    }
-}
-
-/// The running process's open files.
-pub fn fds() -> *mut crate::kernel::syscall::OpenFile {
-    unsafe { (*entry(running())).fds.as_mut_ptr() }
-}
-
-/// Where the running process's heap is up to.
-pub fn heap_top() -> u64 {
-    unsafe { (*entry(running())).heap_top }
-}
-
-pub fn set_heap_top(at: u64) {
-    unsafe {
-        (*entry(running())).heap_top = at;
-    }
-}
-
-/// Where the running process's mapped memory is up to.
-pub fn mmap_top() -> u64 {
-    unsafe { (*entry(running())).mmap_top }
-}
-
-pub fn set_mmap_top(at: u64) {
-    unsafe {
-        (*entry(running())).mmap_top = at;
     }
 }
