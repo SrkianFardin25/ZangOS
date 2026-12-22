@@ -8,6 +8,10 @@
 
 .section .boot16, "ax"
 .code16
+/* How many sectors of payload the image holds. mkimage.py writes the same
+   number: 576 KiB fits below the screen at 0xA0000, where a real-mode segment
+   can still reach it. */
+.set PAYLOAD_SECTORS, 1152
 .globl _start
 _start:
     cli
@@ -26,7 +30,7 @@ _start:
     xorw %cx, %cx
     movb $2, %cl
     xorw %dx, %dx
-    movw $200, %si
+    movw $PAYLOAD_SECTORS, %si
 1:
     testw %si, %si
     jz 3f

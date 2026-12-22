@@ -10,14 +10,14 @@ import os
 import struct
 import sys
 
-SECTORS = 200
+SECTORS = 1152
 SECTOR = 512
 BASE = 0x7C00
 PT_LOAD = 1
 
 # The filesystem sits after the sectors the boot sector loads, so the kernel has
 # to read it off the disk with its own driver.
-FS_LBA = 201
+FS_LBA = 1153
 FS_MAGIC = b"ZFS1"
 NAME = 16
 ENTRY = 32  # name, first sector, size, parent directory, kind
