@@ -391,6 +391,17 @@ pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
         word(frame.rsp + 48),
         word(frame.rsp + 56)
     ));
+    // A fault in a program ends that program, the way a signal ends it: the
+    // machine goes on to another process, and the parent that was waiting for
+    // this one is told how it ended. A fault in the kernel itself stops the
+    // machine, because there is nothing left to run.
+    if frame.cs & 3 == 3 {
+        crate::lib::print_line(&format_args!(
+            "PROCESS: {} ended with 139, a fault in ring 3",
+            crate::kernel::process::current()
+        ));
+        crate::kernel::process::exit(139);
+    }
     loop {
         unsafe {
             core::arch::asm!("cli", "hlt", options(nomem, nostack));
