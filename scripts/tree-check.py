@@ -292,11 +292,28 @@ def files(mine, linux, show_all):
             if show_all:
                 print(f"MODULE          {path}")
             continue
-        if places:
+        # A stem on its own is not evidence. Linux has a console.c, a serial.c
+        # and a process.c in folders that have nothing to do with ours, so a
+        # file counts as elsewhere only when Linux keeps that stem in a folder
+        # that shares at least two leading parts with the folder ours sits in:
+        # drivers/tty/console.rs against drivers/tty/vt/vt.c is a move to make,
+        # drivers/tty/console.rs against drivers/hwtracing/stm/console.c is not.
+        mine_parts = path.split("/")[:-1]
+        credible = []
+        if len(mine_parts) >= 2:
+            for place in places:
+                parts = place.split("/")[:-1]
+                shared = 0
+                for a, b in zip(mine_parts, parts):
+                    if a != b:
+                        break
+                    shared += 1
+                if shared >= 2:
+                    credible.append((shared, place))
+        if credible:
             elsewhere += 1
-            top = path.split("/")[0]
-            places.sort(key=lambda p: (p.split("/")[0] != top, p.count("/"), p))
-            print(f"ELSEWHERE       {path}  (Linux: {places[0]})")
+            credible.sort(key=lambda item: (-item[0], item[1].count("/"), item[1]))
+            print(f"ELSEWHERE       {path}  (Linux: {credible[0][1]})")
             continue
         ours += 1
         if show_all:
