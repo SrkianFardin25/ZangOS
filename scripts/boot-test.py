@@ -806,6 +806,35 @@ def wait_for(path: str, needle: str, timeout: float) -> bool:
     return False
 
 
+def wait_settle(path: str, quiet: float = 0.3, limit: float = 8.0) -> bool:
+    """Waits until the serial log stops growing.
+
+    Typing the next line while the shell is still printing the output of the
+    one before it puts that input inside that output: the line arrives in the
+    middle of a write, and what the shell then reads is a mangled command. A
+    prompt marker would be cheaper, but the prompt carries escape sequences a
+    session is free to change, so the quiet of the log is the signal used here.
+    """
+    end = time.time() + limit
+    try:
+        last = os.path.getsize(path)
+    except OSError:
+        last = 0
+    steady = time.time()
+    while time.time() < end:
+        time.sleep(0.05)
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            size = 0
+        if size != last:
+            last = size
+            steady = time.time()
+        elif time.time() - steady >= quiet:
+            return True
+    return False
+
+
 def read(path: str) -> str:
     try:
         with open(path, "r", errors="replace") as handle:
@@ -961,6 +990,8 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                             for character in typed_line(spec["type"]):
                                 line.sendall(character.encode())
                                 time.sleep(spec.get("type_delay", 0.01))
+                                if character == "\n":
+                                    wait_settle(serial_path)
                     # The same line typed on the serial line instead of the
                     # keyboard: the keyboard controller can drop keys while the
                     # machine is busy, and a test that types is not testing it.
@@ -971,6 +1002,8 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
                             for character in spec["type_text"]:
                                 line.sendall(character.encode())
                                 time.sleep(spec.get("type_delay", 0.01))
+                                if character == "\n":
+                                    wait_settle(serial_path)
                     if not failure:
                         for line in spec["expect"]:
                             if not wait_for(serial_path, line, 15):
