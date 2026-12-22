@@ -11,10 +11,9 @@ Find the Linux file that does the same job in `linux-7.3.10/`, and put ours in
 that folder with that name. Not a folder that sounds right: the one the job
 lives in.
 
-- The line discipline is `drivers/tty/n_tty.c`, so ours is `drivers/tty/n_tty.rs`.
-- The terminal is `drivers/tty/vt/vt.c`, so ours is `drivers/tty/vt/console.rs`.
-- Building the first user stack is `create_elf_tables` in `fs/binfmt_elf.c`, so
-  it lives in `fs/binfmt_elf.rs`, not under `arch/`.
+The line discipline is `drivers/tty/n_tty.c`, so ours is `drivers/tty/n_tty.rs`.
+Building the first user stack is `create_elf_tables` in `fs/binfmt_elf.c`, so it
+lives in `fs/binfmt_elf.rs`, not under `arch/`.
 
 A folder is created when code is going into it. A folder with a README and no
 code is a placeholder, and placeholders are what this rule exists to stop; the
@@ -28,8 +27,7 @@ smallest honest suffix and say why in the header:
 
 - `fs/super.c` becomes `fs/superblock.rs`, because `super` cannot be a module
   name (`pub mod r#super;` is rejected: "`super` cannot be a raw identifier").
-- `drivers/tty/serial/8250/8250_port.c` becomes `drivers/tty/serial/port.rs`,
-  because the folder already says `serial`.
+- `drivers/tty/serial/8250/8250_port.c` becomes `drivers/tty/serial/port.rs`.
 
 ## 3. Every file says where it comes from
 
