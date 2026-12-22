@@ -7,6 +7,7 @@
 //! `kernel/time/`.
 
 pub mod exit;
+pub mod fork;
 pub mod process;
 pub mod sched;
 pub mod syscall;
