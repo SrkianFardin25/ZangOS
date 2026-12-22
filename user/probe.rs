@@ -9,9 +9,15 @@ use core::arch::asm;
 static mut BUFFER: [u8; 256] = [0; 256];
 static mut NUMBER: [u8; 24] = [0; 24];
 static mut STAT: [u8; 144] = [0; 144];
+/// A structure with sentinels after it: what a call fills in must stop where
+/// the structure stops.
+static mut GUARDED: [u8; 160] = [0; 160];
+static mut UTS_GUARDED: [u8; 406] = [0; 406];
+static mut DIRECTORY: [u8; 64] = [0; 64];
 static mut UTS: [u8; 390] = [0; 390];
 
 const PATH: &[u8] = b"/motd.txt\0";
+const ROOT: &[u8] = b"/\0";
 
 #[inline(always)]
 unsafe fn syscall6(number: u64, args: [u64; 6]) -> i64 {
@@ -179,6 +185,60 @@ pub extern "C" fn program_main() -> ! {
         }
         write(&uts[..length]);
         write(b"\n");
+
+        // A call that fills a program's structure must write inside it and
+        // not one byte further: the bytes after the structure belong to the
+        // program, and a call that writes past them corrupts what is next.
+        let guarded = core::ptr::addr_of_mut!(GUARDED) as *mut u8;
+        for index in 144..160 {
+            core::ptr::write_volatile(guarded.add(index), 0xa5);
+        }
+        syscall3(5, fd as u64, guarded as u64, 0);
+        let mut past = 0;
+        for index in 144..160 {
+            if core::ptr::read_volatile(guarded.add(index)) != 0xa5 {
+                past += 1;
+            }
+        }
+        write(b"probe: fstat past the structure ");
+        write_number(past);
+        write(b"\n");
+
+        let uts = core::ptr::addr_of_mut!(UTS_GUARDED) as *mut u8;
+        for index in 390..406 {
+            core::ptr::write_volatile(uts.add(index), 0xa5);
+        }
+        syscall3(63, uts as u64, 0, 0);
+        let mut past = 0;
+        for index in 390..406 {
+            if core::ptr::read_volatile(uts.add(index)) != 0xa5 {
+                past += 1;
+            }
+        }
+        write(b"probe: uname past the structure ");
+        write_number(past);
+        write(b"\n");
+
+        // A directory listing fills as much of the buffer as the count allows
+        // and not a byte more, however many entries the directory has.
+        let directory = core::ptr::addr_of_mut!(DIRECTORY) as *mut u8;
+        let opened = syscall3(2, ROOT.as_ptr() as u64, 0, 0);
+        if opened >= 0 {
+            for index in 32..64 {
+                core::ptr::write_volatile(directory.add(index), 0xa5);
+            }
+            syscall3(217, opened as u64, directory as u64, 32);
+            let mut past = 0;
+            for index in 32..64 {
+                if core::ptr::read_volatile(directory.add(index)) != 0xa5 {
+                    past += 1;
+                }
+            }
+            write(b"probe: getdents past the buffer ");
+            write_number(past);
+            write(b"\n");
+            syscall3(3, opened as u64, 0, 0);
+        }
 
         let tid = syscall3(186, 0, 0, 0);
         write(b"probe: tid ");
