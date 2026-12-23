@@ -1506,25 +1506,49 @@ def check_image_is_current(image: str) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) not in (2, 3):
-        print("usage: boot-test.py <image> [artifacts dir]", file=sys.stderr)
+    arguments = []
+    repeat = 1
+    only = None
+    index = 0
+    while index < len(sys.argv) - 1:
+        word = sys.argv[index + 1]
+        if word == "--repeat" and index + 2 < len(sys.argv):
+            repeat = max(1, int(sys.argv[index + 2]))
+            index += 2
+            continue
+        if word == "--only" and index + 2 < len(sys.argv):
+            only = [name for name in sys.argv[index + 2].split(",") if name]
+            index += 2
+            continue
+        arguments.append(word)
+        index += 1
+    if len(arguments) not in (1, 2):
+        print("usage: boot-test.py <image> [artifacts dir] [--repeat N] [--only a,b,c]", file=sys.stderr)
         return 2
-    image = os.path.abspath(sys.argv[1])
+    image = os.path.abspath(arguments[0])
     stale = check_image_is_current(image)
     if stale:
         print(f"stale image: {stale}", file=sys.stderr)
         return 2
-    artifacts = os.path.abspath(sys.argv[2] if len(sys.argv) == 3 else "artifacts")
+    artifacts = os.path.abspath(arguments[1] if len(arguments) == 2 else "artifacts")
     os.makedirs(artifacts, exist_ok=True)
 
+    chosen = [spec for spec in SESSIONS if only is None or spec["name"] in only]
+    if only is not None:
+        unknown = [name for name in only if name not in [s["name"] for s in SESSIONS]]
+        if unknown:
+            print(f"no such session: {unknown}", file=sys.stderr)
+            return 2
     failed = False
-    for spec in SESSIONS:
-        ok, failure = session(image, artifacts, spec)
-        if not ok:
-            failed = True
-            print(f"FAIL [{spec['name']}]: {failure}")
-        else:
-            print(f"PASS [{spec['name']}]")
+    for round in range(1, repeat + 1):
+        for spec in chosen:
+            ok, failure = session(image, artifacts, spec)
+            label = spec["name"] if repeat == 1 else f"{spec['name']} round {round}/{repeat}"
+            if not ok:
+                failed = True
+                print(f"FAIL [{label}]: {failure}")
+            else:
+                print(f"PASS [{label}]")
     return 1 if failed else 0
 
 
