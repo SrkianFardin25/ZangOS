@@ -237,7 +237,9 @@ pub fn exit(status: i64) -> ! {
     // Nobody was waiting for this process, but another one may be runnable:
     // give it the machine rather than stopping the whole system.
     if let Some(index) = crate::kernel::sched::next_runnable(index) {
-        unsafe { crate::kernel::sched::RESUME_FROM = 5; }
+        unsafe {
+            crate::kernel::sched::RESUME_FROM = 5;
+        }
         let next = unsafe { *entry(index) };
         unsafe {
             CURRENT = index;
