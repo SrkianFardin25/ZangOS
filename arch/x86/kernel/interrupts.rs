@@ -369,19 +369,30 @@ pub extern "C" fn fault_dispatch(frame: &Frame) {
     // program: the page is mapped and the instruction that touched it runs
     // again. Linux does the same from its page-fault handler
     // (linux-7.3.10/arch/x86/mm/fault.c:1216, `do_user_addr_fault`).
-    if frame.vector == 14 && frame.error & 0x1 == 0 {
+    if frame.vector == 14 {
         let address = fault_address();
         let space = crate::kernel::process::space();
-        if crate::arch::paging::map(&space, address).is_some() {
-            // Only a page a program touched itself is counted: a page the
-            // kernel maps to write into on the program's behalf is not the
-            // program asking for memory.
-            if frame.cs & 3 == 3 {
-                let process = crate::kernel::process::entry(crate::kernel::process::running());
-                unsafe {
-                    (*process).demand += 1;
+        if frame.error & 0x1 == 0 {
+            // A page of the window nobody has mapped yet: map it, and the
+            // instruction that touched it runs again.
+            if crate::arch::paging::map(&space, address).is_some() {
+                // Only a page a program touched itself is counted: a page the
+                // kernel maps to write into on the program's behalf is not the
+                // program asking for memory.
+                if frame.cs & 3 == 3 {
+                    let process = crate::kernel::process::entry(crate::kernel::process::running());
+                    unsafe {
+                        (*process).demand += 1;
+                    }
                 }
+                return;
             }
+        } else if frame.error & 0x2 == 2
+            && crate::arch::paging::copy_on_write(&space, address).is_some()
+        {
+            // A write to a page two processes share: the writer has a page of
+            // its own now (or was the last owner and got it back), and the
+            // instruction runs again.
             return;
         }
     }

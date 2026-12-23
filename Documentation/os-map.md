@@ -196,17 +196,19 @@ Linux.
 - **Linux:** `mm/` 206 files, 7 folders, `arch/x86/mm/` 44 files.
 - **Ours:** `mm/page_alloc.rs`, `mm/mmap.rs`, `arch/x86/mm/paging.rs`,
   `kernel/syscall.rs` (`brk`, `mmap`, `munmap`).
-- **Status:** partial. A frame allocator, per-process page tables built at
-  exec, pages of a program's window mapped when the program touches them (the
-  fault path maps the page and runs the instruction again), a heap that grows
-  with `brk`, a bump region for `mmap`.
-- **Missing:** no copy-on-write, no swap, no page cache, no `mprotect`, no
-  guard page above the program window, no accounting. A window's frames are
-  still taken in one run when the space is built; it is the mapping that is
-  lazy, not the allocation.
-- **Next step:** copy-on-write for fork, so a copy shares its parent's pages
-  until one of them writes. Done = a session where a fork writes one page and
-  the kernel copies one page, proven by a counter.
+- **Status:** partial. A frame allocator with a count of owners per frame,
+  per-process page tables built at exec, pages of a program's window mapped
+  when the program touches them (the fault path maps the page and runs the
+  instruction again), a fork that shares its parent's pages until one of them
+  writes (the writer gets a copy, and the last owner gets the page back), a
+  heap that grows with `brk`, a bump region for `mmap`.
+- **Missing:** no swap, no page cache, no `mprotect`, no guard page above the
+  program window, no accounting. A window's frames are still taken in one run
+  when the space is built, so a copy shares pages but not space.
+- **Next step:** a guard page above the program window, so a program that runs
+  past its window faults instead of writing into whatever comes next. Done = a
+  session where a write one page past the window ends the program with a fault
+  and the machine goes on.
 - **Depends on:** arch-CPU, boot/entry.
 
 ## 14. Scheduling
