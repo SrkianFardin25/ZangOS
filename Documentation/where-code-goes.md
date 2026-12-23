@@ -68,15 +68,22 @@ each moved function from both sides and compare.
 
 ## 6. The gate every change passes
 
-1. `python3 scripts/tree-check.py --files --listing <listing>` and
-   `python3 scripts/tree-check.py --strict --listing <listing>`.
+1. `python3 scripts/tree-check.py --strict` and
+   `python3 scripts/tree-check.py --files --listing <listing>`.
    **`wrong place 0` is the pass mark.** A PR does not open without it.
 2. `cargo build --release --target x86_64-unknown-none` and `./x image`.
 3. `cargo clippy --release --target x86_64-unknown-none`: zero warnings.
 4. `cargo fmt --check`.
 5. The boot sessions (`scripts/boot-test.py`) and CI green.
 
-`tree-check.py` needs the tarball listing once:
+`--strict` reads `Documentation/linux-folders.txt`, which is committed: every
+folder in the Linux 7.3.10 tarball, one per line, with the command that
+regenerates it in the file's own header. That is why the same command gives the
+same answer on any machine - an extracted tree is only a fallback, and the
+check refuses one that is missing a top-level folder we have, because a partial
+tree answers a different question. `--files` compares file names, so it needs
+the whole tarball listing once:
 `tar -tJf linux-ref/linux-7.3.10.tar.xz > /tmp/linux-listing.txt`. `--files`
 says where each of our files sits against Linux; `--strict` says whether a
-folder is at a path Linux has. Both are cheap; run them before every move.
+folder is at a path Linux has. Both are cheap; run them before every move, and
+CI runs `--strict` on every push.
