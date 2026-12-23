@@ -6,7 +6,7 @@
 
 use crate::arch::paging;
 use crate::arch::Context;
-use crate::kernel::process::{current, entry, running, CURRENT, EMPTY, MAX, NO_CHILD};
+use crate::kernel::process::{current, entry, running, Process, CURRENT, EMPTY, MAX, NO_CHILD};
 
 /// Waits for a child: `wanted` is its pid, or anything at or below zero for
 /// any child. If the child has already ended, its status is written to
@@ -145,6 +145,103 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         paging::enter(&child.space);
     }
     crate::kernel::sched::resume_at(index)
+}
+
+/// Reads a word out of a program's memory, for a diagnostic. A byte on a page
+/// that is not mapped reads as zero rather than faulting.
+fn word_at(space: &crate::arch::paging::Space, address: u64) -> u32 {
+    let mut value = 0u32;
+    for byte in 0..4u64 {
+        let at = paging::physical(space, address + byte);
+        if at == 0 {
+            return value;
+        }
+        value |= (unsafe { core::ptr::read_volatile(at as *const u8) } as u32) << (byte * 8);
+    }
+    value
+}
+
+/// Checks that the answer a `wait4` is about to give a program can be true, and
+/// stops the kernel with what it knows when it cannot.
+///
+/// Two things have to hold when the answer is handed over: the parent is no
+/// longer marked as waiting, and the answer agrees with the table about its
+/// children. A parent that is still marked as waiting was never handed the
+/// answer; an answer that names a pid must name a child that has ended or
+/// stopped; an answer that says there is nothing to report must not hide a
+/// child that has ended. When one of them does not hold the kernel has lost
+/// track of a wait, and the program is about to act on an answer it did not
+/// ask for, so this stops here instead of letting it run on.
+pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
+    let me = running();
+    let parent = unsafe { *entry(me) };
+    // The child this answer should be about, and the first one that has ended
+    // and could be reported.
+    let mut child: Option<Process> = None;
+    let mut ended: Option<Process> = None;
+    for index in 0..MAX {
+        let process = unsafe { *entry(index) };
+        if !process.used || process.parent != parent.pid {
+            continue;
+        }
+        if wanted > 0 && process.pid as i64 != wanted {
+            continue;
+        }
+        if child.is_none() {
+            child = Some(process);
+        }
+        if process.exited && ended.is_none() {
+            ended = Some(process);
+        }
+    }
+    let named = if answer > 0 && answer != NO_CHILD as u64 {
+        Some(answer)
+    } else {
+        None
+    };
+    let named_child = named.and_then(|pid| {
+        for index in 0..MAX {
+            let process = unsafe { *entry(index) };
+            if process.used && process.pid as u64 == pid {
+                return Some(process);
+            }
+        }
+        None
+    });
+    let wrong_pid = named.is_some() && !named_child.map(|c| c.exited || c.stopped).unwrap_or(false);
+    let hidden = named.is_none() && ended.is_some();
+    if !parent.waiting && !wrong_pid && !hidden {
+        return;
+    }
+    let space = crate::kernel::process::space();
+    crate::lib::print_line(&format_args!("WAITCHK: the answer to a wait cannot be true"));
+    crate::lib::print_line(&format_args!(
+        "WAITCHK: parent pid {} running {} waiting {} waiting_on {} status_at {:#x} word {:#x}",
+        parent.pid, me, parent.waiting, parent.waiting_on, parent.status_at, word_at(&space, parent.status_at)
+    ));
+    crate::lib::print_line(&format_args!(
+        "WAITCHK: answer {} wanted {} status_at {:#x} asked {:#x} marked waiting {}",
+        answer, wanted, status_at, parent.status_at, parent.waiting
+    ));
+    crate::lib::print_line(&format_args!(
+        "WAITCHK: saved rip {:#x} rsp {:#x} rax {:#x}",
+        parent.context.rip, parent.context.rsp, parent.context.rax
+    ));
+    match child {
+        Some(c) => crate::lib::print_line(&format_args!(
+            "WAITCHK: child pid {} exited {} stopped {} status {} waiting {} sleeping_until {}",
+            c.pid, c.exited, c.stopped, c.status, c.waiting, c.sleeping_until
+        )),
+        None => crate::lib::print_line(&format_args!("WAITCHK: no child of this parent")),
+    }
+    match ended {
+        Some(c) => crate::lib::print_line(&format_args!(
+            "WAITCHK: child that ended pid {} status {} never reported",
+            c.pid, c.status
+        )),
+        None => crate::lib::print_line(&format_args!("WAITCHK: no child has ended")),
+    }
+    crate::arch::interrupts::stop()
 }
 
 /// Ends the running process. A parent waiting for it gets the machine back

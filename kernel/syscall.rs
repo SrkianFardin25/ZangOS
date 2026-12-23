@@ -289,6 +289,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_EXECVE => execve(first as *const u8, c_string(first as *const u8).1, second),
         SYS_WAIT4 => {
             let pid = crate::kernel::exit::wait(context, first as i64, second, third);
+            crate::kernel::exit::check_answer(pid, first as i64, second);
             if pid == crate::kernel::process::NO_CHILD {
                 ECHILD as u64
             } else {
