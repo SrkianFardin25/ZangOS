@@ -66,9 +66,6 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
             ..EMPTY
         });
         NEXT_PID += 1;
-        // How many children this process still has: a wait that answers that it
-        // has none can be checked against it.
-        (*entry(running())).live_children += 1;
     }
     Ok(pid)
 }

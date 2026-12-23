@@ -104,9 +104,6 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
                 encode(child.status) as u64,
             );
             entry(index).write(EMPTY);
-            if (*parent).live_children > 0 {
-                (*parent).live_children -= 1;
-            }
             // The child is gone for good now, so its memory goes back to be
             // handed to the next process instead of being lost.
             crate::arch::paging::destroy(child.space);
@@ -215,11 +212,10 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64, options: u64) {
     // this very call, so the slot is empty; it is wrong only when the pid still
     // names a child that is running.
     // A wait that answers that there is no child, or that there is nothing to
-    // report although it was ready to wait, while the process still has a live
-    // child, has lost track of that child: it is in the table and this call did
-    // not see it.
-    let lost =
-        parent.live_children > 0 && (answer == NO_CHILD || (answer == 0 && options & 1 == 0));
+    // report although it was ready to wait, while a child of this process is
+    // still in the table, has lost track of that child: the call did not see a
+    // child the table can.
+    let lost = child.is_some() && (answer == NO_CHILD || (answer == 0 && options & 1 == 0));
     let wrong_pid = named_child
         .map(|c| !c.exited && !c.stopped)
         .unwrap_or(false);
@@ -241,14 +237,8 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64, options: u64) {
         word_at(&space, parent.status_at)
     ));
     crate::lib::print_line(&format_args!(
-        "WAITCHK: answer {} wanted {} status_at {:#x} asked {:#x} waiting {} live_children {} lost {}",
-        answer,
-        wanted,
-        status_at,
-        parent.status_at,
-        parent.waiting,
-        parent.live_children,
-        lost
+        "WAITCHK: answer {} wanted {} status_at {:#x} asked {:#x} waiting {} lost {}",
+        answer, wanted, status_at, parent.status_at, parent.waiting, lost
     ));
     crate::lib::print_line(&format_args!(
         "WAITCHK: saved rip {:#x} rsp {:#x} rax {:#x}",

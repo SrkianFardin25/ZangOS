@@ -112,9 +112,6 @@ pub(crate) struct Process {
     /// How its waits went: how many handed the machine to the child, how many
     /// put the process to sleep, and how many answered without waiting.
     pub(crate) waits: (u64, u64, u64),
-    /// How many children this process still has, so a wait that answers that it
-    /// has none can be checked against the table.
-    pub(crate) live_children: u32,
     /// The handler a program asked to be called for a signal, and the code the
     /// kernel returns through when it does, indexed by signal number.
     /// The files this process has open. A descriptor belongs to the program
@@ -164,7 +161,6 @@ pub(crate) const EMPTY: Process = Process {
     demand: 0,
     fault: (0, 0),
     waits: (0, 0, 0),
-    live_children: 0,
     heap_top: crate::kernel::syscall::HEAP_START,
     mmap_top: crate::kernel::syscall::MMAP_START,
     fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
