@@ -203,7 +203,7 @@ pub fn exit(status: i64) -> ! {
                 if at == 0 {
                     0xdead
                 } else {
-                    unsafe { core::ptr::read_volatile(at as *const u32) as u64 }
+                    core::ptr::read_volatile(at as *const u32) as u64
                 }
             } else {
                 0xbeef
