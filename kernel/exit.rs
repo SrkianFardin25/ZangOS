@@ -268,6 +268,24 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64, options: u64) {
         )),
         None => crate::lib::print_line(&format_args!("WAITCHK: no child has ended")),
     }
+    // The whole table, so the next run does not need another instrument to say
+    // what the kernel could see at the moment it gave a wrong answer.
+    for index in 0..MAX {
+        let process = unsafe { *entry(index) };
+        if !process.used {
+            continue;
+        }
+        crate::lib::print_line(&format_args!(
+            "WAITCHK: slot {} pid {} parent {} exited {} stopped {} waiting {} on {}",
+            index,
+            process.pid,
+            process.parent,
+            process.exited,
+            process.stopped,
+            process.waiting,
+            process.waiting_on
+        ));
+    }
     crate::arch::interrupts::stop()
 }
 
