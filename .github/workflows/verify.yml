@@ -67,7 +67,7 @@ jobs:
           ./x tree --gap --listing /tmp/linux-tree.txt
 
       - name: Boot in QEMU and read a key
-        run: ./x test
+        run: ./x test --repeat 3
 
       - name: Keep the serial log and the screenshot
         if: always()
