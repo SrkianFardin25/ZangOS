@@ -66,6 +66,11 @@ static mut TIMESPEC: [u8; 16] = [0; 16];
 /// manages, which is a number two processes can compare.
 const SPIN: u64 = 100_000;
 const WINDOW_MS: u64 = 400;
+/// How long both children wait before they start, so that both of them are
+/// running when the window opens. Without it the first child can spend the
+/// whole window alone, before the second one exists, and two children that got
+/// very different shares look the same.
+const SETTLE_MS: u64 = 50;
 /// What one step of an exit status is worth, in rounds. A status is eight bits
 /// wide, so the count has to be divided before it can be carried in one.
 const SCALE: u64 = 8;
@@ -117,6 +122,15 @@ unsafe fn now_ms() -> u64 {
     }
 }
 
+/// Sleeps for a stretch of milliseconds through the Linux call: the request is a
+/// `struct timespec`, seconds and nanoseconds.
+fn sleep_ms(milliseconds: u64) {
+    let request = [0u64, milliseconds * 1_000_000];
+    unsafe {
+        syscall3(35, request.as_ptr() as u64, 0, 0);
+    }
+}
+
 fn spin(rounds: u64) {
     let mut count = 0u64;
     while count < rounds {
@@ -152,6 +166,7 @@ pub extern "C" fn program_main() -> ! {
         let low = syscall1(57, 0);
         if low == 0 {
             let nice = syscall1(34, 19);
+            sleep_ms(SETTLE_MS);
             print(b"priority: low nice ");
             print_number(nice);
             print(b"\n");
@@ -170,6 +185,7 @@ pub extern "C" fn program_main() -> ! {
         // The child that keeps the ordinary priority.
         let high = syscall1(57, 0);
         if high == 0 {
+            sleep_ms(SETTLE_MS);
             let rounds = work();
             print(b"priority: high rounds ");
             print_number(rounds as i64);
