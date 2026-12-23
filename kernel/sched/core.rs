@@ -174,7 +174,7 @@ pub fn sleep(context: &Context, until: u64) -> ! {
                 paging::enter(&next.space);
                 if (*entry(index)).waiting {
                     crate::lib::print_line(&format_args!(
-                        "SITETAG sleep: pid {} resumes while waiting (on {})",
+                        "SITETAG block: pid {} resumes while waiting (on {})",
                         (*entry(index)).pid,
                         (*entry(index)).waiting_on
                     ));
