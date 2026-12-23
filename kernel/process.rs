@@ -568,6 +568,10 @@ pub fn stop(context: &Context, status: i64) -> ! {
             (*back).status_at = 0;
             CURRENT = other;
             paging::enter(&parent.space);
+            core::ptr::write_volatile(
+                core::ptr::addr_of_mut!(crate::kernel::sched::RESUME_FROM),
+                8,
+            );
             crate::kernel::sched::resume_at(other)
         }
     }

@@ -179,6 +179,7 @@ pub fn sleep(context: &Context, until: u64) -> ! {
                 process::set_running(index);
                 let next = *entry(index);
                 paging::enter(&next.space);
+                core::ptr::write_volatile(core::ptr::addr_of_mut!(RESUME_FROM), 6);
                 resume_at(index)
             }
         }
