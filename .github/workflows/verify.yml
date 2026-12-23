@@ -69,6 +69,12 @@ jobs:
       - name: Boot in QEMU and read a key
         run: ./x test
 
+      # A suite that runs once says nothing about a session that fails one time
+      # in ten. These are the sessions that have been flaky or that measure
+      # timing, and each of them runs three times on every push.
+      - name: Repeat the timing-sensitive sessions
+        run: ./x test --only protect,priority,forkround,waitq,stopkill,sched,sleepy --repeat 3
+
       - name: Keep the serial log and the screenshot
         if: always()
         uses: actions/upload-artifact@v7
