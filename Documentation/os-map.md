@@ -202,13 +202,17 @@ Linux.
   instruction again), a fork that shares its parent's pages until one of them
   writes (the writer gets a copy, and the last owner gets the page back), a
   heap that grows with `brk`, a bump region for `mmap`.
-- **Missing:** no swap, no page cache, no `mprotect`, no guard page above the
-  program window, no accounting. A window's frames are still taken in one run
-  when the space is built, so a copy shares pages but not space.
-- **Next step:** a guard page above the program window, so a program that runs
-  past its window faults instead of writing into whatever comes next. Done = a
-  session where a write one page past the window ends the program with a fault
-  and the machine goes on.
+- **Missing:** no swap, no page cache, no `mprotect`, no accounting, and no
+  guard inside the window: a stack that grows down into the heap is not
+  stopped. A window's frames are still taken in one run when the space is
+  built, so a copy shares pages but not space. A write past the end of the
+  window is already refused, because the memory above it is the kernel's and
+  carries no user bit (proven by the `guard` session), so the window's top edge
+  needs nothing.
+- **Next step:** frames for a window taken one page at a time, when the page is
+  first touched, instead of a run when the space is built. Done = a session
+  where a fork and its parent together hold fewer frames than two whole
+  windows, proven by a counter.
 - **Depends on:** arch-CPU, boot/entry.
 
 ## 14. Scheduling
