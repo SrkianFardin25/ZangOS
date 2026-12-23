@@ -329,6 +329,19 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
             rflags: frame.rflags,
         };
         if let Some((space, index)) = crate::kernel::sched::preempt(context) {
+            // The switch is one step: `preempt` has already named the next
+            // process as the current one, so a tick that lands between that and
+            // `resume_at` saves the registers of the process being put aside
+            // into the slot of the one taking the machine. A parent waiting for
+            // a child comes back with the child's registers that way, and its
+            // `wait4` answers without an answer. Interrupts stay off until
+            // `resume_at`, which restores the flag from the context it resumes.
+            // Linux runs the switch the same way: `finish_task_switch` is the
+            // half that runs on the new task after the switch
+            // (linux-7.3.10/kernel/sched/core.c:5377).
+            unsafe {
+                core::arch::asm!("cli", options(nomem, nostack));
+            }
             crate::arch::paging::enter(&space);
             // `resume_at` gives the process its own kernel stack and thread
             // pointer as well as its registers.
