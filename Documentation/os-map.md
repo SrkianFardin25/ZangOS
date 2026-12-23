@@ -150,10 +150,11 @@ Linux.
 ## 10. Userspace: BusyBox and the shell
 
 - **Linux:** not a kernel directory; the programs are BusyBox and the shell.
-- **Ours:** `user/` 18 programs (`hello`, `probe`, `chain`, `forker`, `sched`,
+- **Ours:** `user/` 29 programs (`hello`, `probe`, `chain`, `forker`, `sched`,
   `writer`, `dirs`, `big`, `ls`, `signals`, `plain`, `dup`, `tty`, `grow`,
-  `sleepy`, `access`, `usercopy`, `writev`), plus BusyBox `ash` from
-  `scripts/fetch-busybox.py`.
+  `sleepy`, `access`, `usercopy`, `writev`, `chmod`, `priority`, `waitq`,
+  `stopkill`, `forkround`, `demand`, `cowfork`, `frames`, `guard`, `protect`,
+  `stackalign`), plus BusyBox `ash` from `scripts/fetch-busybox.py`.
 - **Status:** partial. BusyBox `ash` runs as `/busybox`, and nine commands are
   reachable through `/bin/*` symlinks: `ls`, `cat`, `echo`, `mkdir`, `rmdir`,
   `rm`, `mv`, `wc`, `ln`.
