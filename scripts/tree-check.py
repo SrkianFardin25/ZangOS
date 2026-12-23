@@ -19,10 +19,14 @@ with the place Linux gives it. MISSING is reported for the top level and one
 level inside the folders we have, which is as far as a comparison stays useful
 while most of Linux is not here yet.
 
-The Linux side is either an extracted tree (--linux, default
-$LINUX_TREE or /workspace/linux-ref/linux-7.3.10) or a listing of one, the
-output of `tar -t` for the tarball (--listing). Without either, this exits 2 and
-compares nothing: it never guesses.
+The Linux side is a listing of the tarball - `tar -t` output, folders ending in
+a slash - and the one committed at `Documentation/linux-folders.txt` is used
+unless --listing names another. An extracted tree (--linux, default
+$LINUX_TREE or /workspace/linux-ref/linux-7.3.10) is only a fallback for a
+checkout that has no committed listing, and it is refused when it is missing a
+top-level folder this repository has: a partial tree answers a different
+question than the one asked, and a number from it looks like an answer. With no
+Linux side at all, this exits 2 and compares nothing: it never guesses.
 
 Two modes:
 
@@ -81,6 +85,11 @@ def linux_from_listing(path):
     with open(path, "r", errors="replace") as handle:
         for line in handle:
             line = line.strip()
+            # A listing that lives in the repository carries a header saying
+            # where it came from and how to regenerate it; the lines of that
+            # header are not paths.
+            if not line or line.startswith("#"):
+                continue
             if not line.endswith("/"):
                 continue
             parts = line.rstrip("/").split("/")
@@ -391,27 +400,53 @@ def main() -> int:
     parser.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     args = parser.parse_args()
 
+    committed = os.path.join(args.repo, "Documentation", "linux-folders.txt")
     if args.listing:
         if not os.path.exists(args.listing):
             print(f"tree-check: no listing at {args.listing}", file=sys.stderr)
             return 2
-        linux = linux_from_listing(args.listing)
+        listing = args.listing
+        linux = linux_from_listing(listing)
+    elif not args.linux and os.path.exists(committed):
+        listing = committed
+        linux = linux_from_listing(listing)
     else:
+        listing = None
         root = args.linux or "/workspace/linux-ref/linux-7.3.10"
         if not os.path.isdir(root):
             print(
-                f"tree-check: no Linux tree at {root}. Pass --linux PATH, or a "
-                f"`tar -t` listing of the tarball with --listing FILE.",
+                f"tree-check: no Linux tree at {root} and no listing at {committed}. "
+                f"Pass --linux PATH, or a `tar -t` listing of the tarball with "
+                f"--listing FILE.",
                 file=sys.stderr,
             )
             return 2
         linux = linux_from_tree(root)
 
     mine = ours(args.repo)
+    if listing is None:
+        # The fallback is a tree somebody extracted, and an extraction is
+        # usually part of the tarball: only the folders that were needed were
+        # unpacked. A folder of ours that Linux names and the tree does not have
+        # is the sign of that, and it makes every verdict below a guess, so the
+        # check stops instead of printing a number that reads like an answer.
+        absent = sorted(
+            path
+            for path in mine
+            if "/" not in path and path not in OURS and not os.path.isdir(os.path.join(root, path))
+        )
+        if absent:
+            print(
+                f"tree-check: the tree at {root} is not the whole tarball: it has no "
+                f"{', '.join(absent)}. Pass a `tar -t` listing with --listing FILE, or "
+                f"leave the committed Documentation/linux-folders.txt in place.",
+                file=sys.stderr,
+            )
+            return 2
     # What was compared against, and how much of it: an extracted tree that is
     # only part of the tarball shows up here as a small number, not as a wrong
     # answer.
-    source = args.listing or args.linux or "/workspace/linux-ref/linux-7.3.10"
+    source = listing or args.linux or "/workspace/linux-ref/linux-7.3.10"
     # How much of Linux's tree is here, in one line: the folders Linux has, how
     # many folders we have, and how many of ours sit at a path Linux also has.
     # The last number is the one the table totals, so the two cannot be read as
@@ -426,12 +461,17 @@ def main() -> int:
     if args.summary:
         return summary(mine, linux)
     if args.files:
-        if not args.listing and not args.linux:
-            print("tree-check: --files needs the Linux tree or a listing", file=sys.stderr)
+        if args.listing is None and not args.linux:
+            print(
+                "tree-check: --files needs a full `tar -t` listing of the tarball "
+                "(the committed Documentation/linux-folders.txt holds folders only). "
+                "Pass --listing FILE or --linux PATH.",
+                file=sys.stderr,
+            )
             return 2
         source_files = (
-            linux_files_from_listing(args.listing)
-            if args.listing
+            linux_files_from_listing(listing)
+            if listing
             else [
                 os.path.relpath(os.path.join(d, n), args.linux or "/workspace/linux-ref/linux-7.3.10")
                 for d, _, names in os.walk(args.linux or "/workspace/linux-ref/linux-7.3.10")
