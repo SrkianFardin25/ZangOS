@@ -194,7 +194,7 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
             ended = Some(process);
         }
     }
-    let named = if answer > 0 && answer != NO_CHILD as u64 {
+    let named = if answer > 0 && answer != NO_CHILD {
         Some(answer)
     } else {
         None
@@ -202,7 +202,7 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
     let named_child = named.and_then(|pid| {
         for index in 0..MAX {
             let process = unsafe { *entry(index) };
-            if process.used && process.pid as u64 == pid {
+            if process.used && process.pid == pid {
                 return Some(process);
             }
         }
