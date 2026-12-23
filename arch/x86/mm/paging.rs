@@ -12,6 +12,14 @@
 //! faults the page in (linux-7.3.10/mm/memory.c:5481, `do_anonymous_page`).
 
 pub const WINDOW: u64 = 0x40_0000; // where a program is linked
+/// The page a program's stack may not grow into. The stack starts just below
+/// the heap and grows down; without a floor it grows over the program's own
+/// text at `WINDOW`, and the process dies running what the stack left there
+/// instead of dying at the edge of its stack. Linux keeps the same kind of
+/// space below a stack: a gap it will not let another mapping take
+/// (linux-7.3.10/mm/mmap.c:955, `stack_guard_gap`), and a stack that may not
+/// grow past its limit (`expand_downwards`, mm/mmap.c:995).
+pub const STACK_GUARD: u64 = 0x5F_F000;
 pub const WINDOW_BYTES: u64 = 0x80_0000;
 pub(crate) const WINDOW_SIZE: u64 = WINDOW_BYTES; // 8 MiB behind that address: the
                                                   // program, its heap and its mmap
@@ -151,6 +159,12 @@ pub fn mapped(space: &Space, address: u64) -> Option<u64> {
 /// Maps the page a program touched, and returns where it now is. A page that is
 /// already mapped is left as it is.
 pub fn map(space: &Space, address: u64) -> Option<u64> {
+    // The guard page below the stack is never mapped, so the instruction that
+    // reaches it faults and the process ends there, with the fault address on
+    // the guard instead of somewhere inside the program.
+    if (STACK_GUARD..STACK_GUARD + PAGE).contains(&address) {
+        return None;
+    }
     let entry = space.entry(address)?;
     let value = unsafe { core::ptr::read_volatile(entry) };
     if value & PRESENT != 0 {
