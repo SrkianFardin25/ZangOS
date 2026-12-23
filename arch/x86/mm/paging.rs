@@ -237,6 +237,12 @@ pub fn protect(space: &Space, address: u64, writable: bool) -> bool {
     if value & PRESENT == 0 {
         return false;
     }
+    if address >= crate::kernel::syscall::MMAP_START {
+        crate::lib::print_line(&format_args!(
+            "PROT: addr 0x{:x} entry 0x{:x} writable {}",
+            address, value, writable
+        ));
+    }
     if writable {
         if value & COW != 0 && copy_on_write(space, address).is_none() {
             return false;
@@ -295,6 +301,15 @@ pub fn share_window(from: &Space, to: &Space) -> u64 {
             if was_writable {
                 bits |= WAS_WRITABLE;
             }
+            if address >= crate::kernel::syscall::MMAP_START {
+                crate::lib::print_line(&format_args!(
+                    "SHARE: addr 0x{:x} parent 0x{:x} child 0x{:x} was_writable {}",
+                    address,
+                    unsafe { core::ptr::read_volatile(source) },
+                    bits,
+                    was_writable
+                ));
+            }
             unsafe {
                 write(source as u64, bits);
                 write(target as u64, bits);
@@ -323,6 +338,15 @@ pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
     }
     let page = value & !0xFFF;
     let was_writable = value & WAS_WRITABLE != 0;
+    if address >= crate::kernel::syscall::MMAP_START {
+        crate::lib::print_line(&format_args!(
+            "COWDBG: addr 0x{:x} entry 0x{:x} was_writable {} owners {}",
+            address,
+            value,
+            was_writable,
+            owners(page)
+        ));
+    }
     if owners(page) <= 1 {
         let mut again = page | PRESENT | USER;
         if was_writable {
@@ -360,6 +384,13 @@ pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
         write(entry as u64, copy);
     }
     flush(address);
+    // EXPERIMENT: reload the whole table as well as the one page, to see
+    // whether the translation the retry uses is the stale one.
+    unsafe {
+        let mut current: u64;
+        core::arch::asm!("mov {}, cr3", out(reg) current, options(nostack, preserves_flags));
+        core::arch::asm!("mov cr3, {}", in(reg) current, options(nostack, preserves_flags));
+    }
     drop_frame(page);
     if address >= crate::kernel::syscall::MMAP_START {
         crate::lib::print_line(&format_args!("COW: page 0x{:x} copied", address));
