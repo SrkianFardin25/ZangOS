@@ -219,6 +219,7 @@ pub fn exit(status: i64) -> ! {
             // The same window as in wait: from CURRENT until `resume_at` the
             // timer would save the registers of the process that is ending into
             // the parent's slot, and the parent would wake up as the child.
+            crate::kernel::sched::RESUME_FROM = 2;
             core::arch::asm!("cli", options(nomem, nostack));
             CURRENT = other;
             paging::enter(&parent.space);
@@ -236,6 +237,7 @@ pub fn exit(status: i64) -> ! {
     // Nobody was waiting for this process, but another one may be runnable:
     // give it the machine rather than stopping the whole system.
     if let Some(index) = crate::kernel::sched::next_runnable(index) {
+        unsafe { crate::kernel::sched::RESUME_FROM = 5; }
         let next = unsafe { *entry(index) };
         unsafe {
             CURRENT = index;
