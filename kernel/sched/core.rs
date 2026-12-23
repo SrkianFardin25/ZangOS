@@ -95,6 +95,13 @@ pub fn block_on(context: &Context, waiting_on: u64) -> ! {
                 process::set_running(index);
                 let next = *entry(index);
                 paging::enter(&next.space);
+                if (*entry(index)).waiting {
+                    crate::lib::print_line(&format_args!(
+                        "SITETAG sleep: pid {} resumes while waiting (on {})",
+                        (*entry(index)).pid,
+                        (*entry(index)).waiting_on
+                    ));
+                }
                 resume_at(index)
             }
         }
@@ -165,6 +172,13 @@ pub fn sleep(context: &Context, until: u64) -> ! {
                 process::set_running(index);
                 let next = *entry(index);
                 paging::enter(&next.space);
+                if (*entry(index)).waiting {
+                    crate::lib::print_line(&format_args!(
+                        "SITETAG block: pid {} resumes while waiting (on {})",
+                        (*entry(index)).pid,
+                        (*entry(index)).waiting_on
+                    ));
+                }
                 resume_at(index)
             }
         }
