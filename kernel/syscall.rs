@@ -217,6 +217,7 @@ pub fn dispatch(number: u64, context: &mut crate::arch::Context) -> u64 {
         SYS_FSTAT => fstat(first, second as *mut u8) as u64,
         SYS_MMAP => mmap(first, second as usize, third, fourth, fifth, sixth) as u64,
         SYS_BRK => brk(first),
+        SYS_MPROTECT => mprotect(first, second as usize, third) as u64,
         SYS_GETPID => crate::kernel::process::current(),
         SYS_STAT => stat(
             first as *const u8,
@@ -1707,6 +1708,37 @@ pub(crate) fn munmap(address: u64, length: usize) -> i64 {
     }
     if end == top {
         crate::kernel::process::set_mmap_top(address);
+    }
+    0
+}
+
+/// Says which of a program's pages it may write. Linux takes a protection for
+/// a whole range and rounds it out to the pages it covers
+/// (linux-7.3.10/mm/mprotect.c, `do_mprotect_pkey`); this kernel knows read and
+/// write, and refuses a protection it cannot honour rather than pretending.
+pub(crate) fn mprotect(address: u64, length: usize, prot: u64) -> i64 {
+    const PROT_READ: u64 = 1;
+    const PROT_WRITE: u64 = 2;
+    if prot & !(PROT_READ | PROT_WRITE) != 0 {
+        return EINVAL;
+    }
+    if length == 0 {
+        return EINVAL;
+    }
+    if !address.is_multiple_of(4096) || !(length as u64).is_multiple_of(4096) {
+        return EINVAL;
+    }
+    if !crate::arch::paging::access_ok(address, length as u64) {
+        return ENOMEM;
+    }
+    let space = crate::kernel::process::space();
+    let end = address + length as u64;
+    let mut at = address;
+    while at < end {
+        if !crate::arch::paging::protect(&space, at, prot & PROT_WRITE != 0) {
+            return ENOMEM;
+        }
+        at += 4096;
     }
     0
 }

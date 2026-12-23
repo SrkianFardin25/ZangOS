@@ -16,6 +16,8 @@ pub const SYS_OPEN: u64 = 2;
 pub const SYS_CLOSE: u64 = 3;
 pub const SYS_FSTAT: u64 = 5;
 pub const SYS_MMAP: u64 = 9;
+/// Says which of a program's pages it may write (linux-7.3.10/arch/x86/entry/syscalls/syscall_64.tbl).
+pub const SYS_MPROTECT: u64 = 10;
 pub const SYS_LSEEK: u64 = 8;
 pub const SYS_IOCTL: u64 = 16;
 pub const SYS_DUP2: u64 = 33;

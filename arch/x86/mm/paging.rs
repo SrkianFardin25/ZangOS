@@ -23,6 +23,10 @@ const LARGE: u64 = 0x80;
 /// A page two address spaces share, and that has to be copied when one of them
 /// writes to it. The hardware does not know this bit; the kernel keeps it.
 const COW: u64 = 0x200;
+/// Whether a page two spaces share was writable before it was shared. The copy
+/// a writer gets keeps the protection the program asked for: a page made
+/// read-only stays read-only in the copy.
+const WAS_WRITABLE: u64 = 0x400;
 
 /// How many page tables the window needs: one for every 2 MiB of it.
 const WINDOW_TABLES: u64 = WINDOW_SIZE / 0x20_0000;
@@ -154,7 +158,7 @@ pub fn map(space: &Space, address: u64) -> Option<u64> {
     }
     let at = frames(1)?;
     unsafe {
-        write(entry as u64, at | PRESENT | WRITABLE | USER);
+        write(entry as u64, at | PRESENT | WRITABLE | USER | WAS_WRITABLE);
     }
     flush(address);
     Some(at)
@@ -206,6 +210,36 @@ pub fn physical(space: &Space, address: u64) -> u64 {
     page + (address & (PAGE - 1))
 }
 
+/// Makes one page of a program's window writable or read-only. A page two
+/// processes share is copied for this one first, the way a write would copy it:
+/// making it writable here must not make it writable for the other owner too
+/// (linux-7.3.10/mm/mprotect.c, `do_mprotect_pkey`, and the copy-on-write case
+/// in `mm/memory.c:4417`, `do_wp_page`).
+pub fn protect(space: &Space, address: u64, writable: bool) -> bool {
+    let Some(entry) = space.entry(address) else {
+        return false;
+    };
+    let value = unsafe { core::ptr::read_volatile(entry) };
+    if value & PRESENT == 0 {
+        return false;
+    }
+    if writable {
+        if value & COW != 0 && copy_on_write(space, address).is_none() {
+            return false;
+        }
+        let value = unsafe { core::ptr::read_volatile(entry) };
+        unsafe {
+            write(entry as u64, value | WRITABLE | WAS_WRITABLE);
+        }
+    } else {
+        unsafe {
+            write(entry as u64, value & !WRITABLE & !WAS_WRITABLE);
+        }
+    }
+    flush(address);
+    true
+}
+
 /// Writes a word where a program asked for it. The four bytes may land on two
 /// pages, and each page has a frame of its own, so each byte asks where its own
 /// page is; going through the page table also means a page two processes share
@@ -239,9 +273,17 @@ pub fn share_window(from: &Space, to: &Space) -> u64 {
             from.entry(address),
             to.entry(address),
         ) {
+            // A page that is already shared carries the answer in the bit that
+            // remembers it, not in the one the hardware reads.
+            let was_writable =
+                unsafe { core::ptr::read_volatile(source) } & (WRITABLE | WAS_WRITABLE) != 0;
+            let mut bits = page | PRESENT | USER | COW;
+            if was_writable {
+                bits |= WAS_WRITABLE;
+            }
             unsafe {
-                write(source as u64, page | PRESENT | USER | COW);
-                write(target as u64, page | PRESENT | USER | COW);
+                write(source as u64, bits);
+                write(target as u64, bits);
             }
             // The parent is the space the machine is running in, and it may
             // still remember this page as writable.
@@ -266,9 +308,14 @@ pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
         return None;
     }
     let page = value & !0xFFF;
+    let was_writable = value & WAS_WRITABLE != 0;
     if owners(page) <= 1 {
+        let mut again = page | PRESENT | USER;
+        if was_writable {
+            again |= WRITABLE | WAS_WRITABLE;
+        }
         unsafe {
-            write(entry as u64, page | PRESENT | WRITABLE | USER);
+            write(entry as u64, again);
         }
         flush(address);
         // The log line is for the memory a program asks for, its heap and its
@@ -291,8 +338,12 @@ pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
         }
         offset += 8;
     }
+    let mut copy = fresh | PRESENT | USER;
+    if was_writable {
+        copy |= WRITABLE | WAS_WRITABLE;
+    }
     unsafe {
-        write(entry as u64, fresh | PRESENT | WRITABLE | USER);
+        write(entry as u64, copy);
     }
     flush(address);
     drop_frame(page);

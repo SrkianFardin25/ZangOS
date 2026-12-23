@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 43 entries on the disk",
+    "FS: 44 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -982,6 +982,31 @@ SESSIONS = [
             "hello from a Linux binary",
         ],
         "absent": ["guard: the write went through"],
+    },
+    {
+        # A program can say which of its pages it may write. A read-only page
+        # refuses a write and ends the program that makes it; once the page is
+        # writable again the same write goes through (Linux: mm/mprotect.c,
+        # do_mprotect_pkey, and the protection fault in arch/x86/mm/fault.c).
+        "name": "protect",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "p", "r", "o", "t", "e", "c", "t", "ret",
+        ],
+        "expect": [
+            "protect: the read-only page refused the write",
+            "protect: the page is writable again",
+            "protect: done",
+        ],
+        "absent": [
+            "protect: the read-only page took the write",
+            "protect: the page stayed read-only",
+            "protect: mprotect failed",
+            "protect: mmap failed",
+        ],
     },
     {
         # A buffer a program names has to be the program's own memory. Memory
