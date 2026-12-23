@@ -23,6 +23,16 @@ unsafe fn syscall2(number: u64, first: u64, second: u64) -> i64 {
 }
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -55,7 +65,8 @@ unsafe fn show(name: &[u8], mode: u64, wanted: i64) {
 }
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     unsafe {
         // The call a shell makes before it runs a name it was given.
         show(b"/motd.txt\0", 0, 0);

@@ -25,8 +25,17 @@ unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     result
 }
 
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+pub extern "C" fn program_main() -> ! {
     unsafe {
         syscall3(
             1,

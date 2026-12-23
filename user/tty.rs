@@ -11,6 +11,16 @@ static mut STAT: [u8; 144] = [0; 144];
 static mut NUMBER: [u8; 24] = [0; 24];
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -54,7 +64,8 @@ unsafe fn write_number(mut value: u64) {
 }
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     unsafe {
         let stat = core::ptr::addr_of_mut!(STAT) as *mut u8;
         let result = syscall3(5, 0, stat as u64, 0);
