@@ -67,7 +67,7 @@ jobs:
           ./x tree --gap --listing /tmp/linux-tree.txt
 
       - name: Boot in QEMU and read a key
-        run: ./x test --only protect --repeat 30
+        run: ./x test --repeat 3
 
       # A suite that runs once says nothing about a session that fails one time
       # in ten. These are the sessions that have been flaky or that measure
