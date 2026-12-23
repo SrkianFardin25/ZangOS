@@ -328,7 +328,17 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
             rsp: frame.rsp,
             rflags: frame.rflags,
         };
+        unsafe {
+            crate::kernel::sched::RESUME_FROM = 3;
+        }
         if let Some((space, index)) = crate::kernel::sched::preempt(context) {
+            // EXPERIMENT: the same window wait() and exit() guard. CURRENT
+            // already names the next process when preempt returns, so a tick
+            // here would save the interrupted process's registers into the next
+            // one's slot.
+            unsafe {
+                core::arch::asm!("cli", options(nomem, nostack));
+            }
             crate::arch::paging::enter(&space);
             // `resume_at` gives the process its own kernel stack and thread
             // pointer as well as its registers.

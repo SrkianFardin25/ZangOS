@@ -1,0 +1,55 @@
+name: nightly
+
+# The full suite, three times over, once a night. A session that fails one run
+# in ten passes the per-push suite and fails here, which is the point: the
+# repeat is what makes an intermittent visible instead of a surprise on main.
+
+on:
+  schedule:
+    - cron: "30 19 * * *" # 01:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Restore the cargo and toolchain caches
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install QEMU
+        run: |
+          sudo sh -c 'for f in /etc/apt/sources.list.d/*; do
+            case "$f" in
+              *.list|*.sources) grep -qi "ubuntu.com" "$f" || rm -f "$f" ;;
+            esac
+          done'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+
+      - name: Every session, three times
+        run: ./x test --repeat 3
+
+      - name: Keep the serial logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-serial-logs
+          path: artifacts/*-serial.log
+          if-no-files-found: warn

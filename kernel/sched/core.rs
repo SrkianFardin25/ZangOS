@@ -51,8 +51,22 @@ pub fn next_runnable(from: usize) -> Option<usize> {
 
 /// Gives the machine to a process: its own thread pointer first, then its
 /// registers.
+/// DEBUG: which call site is resuming, so a resume of a process that is still
+/// marked as waiting can be traced to the code that did it.
+pub static mut RESUME_FROM: u64 = 0;
+
 pub fn resume_at(index: usize) -> ! {
     let process = unsafe { *entry(index) };
+    let from = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(RESUME_FROM)) };
+    unsafe {
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(RESUME_FROM), 0);
+    }
+    if process.waiting {
+        crate::lib::print_line(&format_args!(
+            "RESUME: pid {} from {} while waiting (on {})",
+            process.pid, from, process.waiting_on
+        ));
+    }
     process::own_kernel_stack(index);
     crate::arch::usermode::set_fs_base(process.fs_base);
     crate::arch::usermode::resume_current(&process.context)
@@ -165,6 +179,7 @@ pub fn sleep(context: &Context, until: u64) -> ! {
                 process::set_running(index);
                 let next = *entry(index);
                 paging::enter(&next.space);
+                core::ptr::write_volatile(core::ptr::addr_of_mut!(RESUME_FROM), 6);
                 resume_at(index)
             }
         }
@@ -181,6 +196,7 @@ pub fn wake_due(now: u64) {
             if (*process).used && (*process).sleeping_until != 0 && now >= (*process).sleeping_until
             {
                 (*process).sleeping_until = 0;
+                (*process).woken = 2;
                 (*process).waiting = false;
                 (*process).waiting_on = 0;
                 (*process).context.rax = 0;

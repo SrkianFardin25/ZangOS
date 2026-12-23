@@ -186,12 +186,19 @@ Linux.
   `.github/workflows/verify.yml`, `.github/workflows/repro-fork.yml`.
 - **Status:** done (basic). One command builds the kernel and the image, the
   boot test drives QEMU over the serial line, CI runs it on every push.
-- **Missing:** no test sharding (the suite is serial and slow), no coverage, no
-  nightly. Serial logs are uploaded: `./x test` writes
-  `artifacts/<session>-serial.log` and `verify.yml` uploads `artifacts/` with
-  `if: always()`, so a red run has its logs attached. A rerun replaces the
-  previous attempt's logs, so a red job's serial has to be saved before the
-  rerun, not after it.
+- **Missing:** no test sharding (the suite is serial and slow) and no coverage.
+  Serial logs are uploaded: `./x test` writes `artifacts/<session>-serial.log`
+  and `verify.yml` uploads `artifacts/` with `if: always()`, so a red run has
+  its logs attached. A rerun replaces the previous attempt's logs, so a red
+  job's serial has to be saved before the rerun, not after it.
+- **Repeated runs (2026-12-23):** `./x test --repeat N` runs each chosen session
+  N times, and `--only a,b,c` chooses them. Every push runs the seven sessions
+  that have been flaky or that measure timing (`protect`, `priority`,
+  `forkround`, `waitq`, `stopkill`, `sched`, `sleepy`) three times, which costs
+  about two minutes; `nightly.yml` runs the whole suite three times, about
+  thirteen minutes. A session that fails one run in ten passes a suite that
+  runs once, which is how `protect` failed on main twice while passing 75 runs
+  in a row locally.
 - **Next step:** shard the suite, which is serial and slow.
 - **Depends on:** nothing (cross-cutting).
 

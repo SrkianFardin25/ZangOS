@@ -104,6 +104,7 @@ pub fn wake_one(token: u64) -> bool {
     remove(process);
     unsafe {
         let waiting = entry(process);
+        (*waiting).woken = 3;
         (*waiting).waiting = false;
         (*waiting).waiting_on = 0;
     }
@@ -132,6 +133,7 @@ pub fn wake_everyone() -> usize {
                 continue;
             }
             let waiting = crate::kernel::process::entry(entry.process);
+            (*waiting).woken = 4;
             (*waiting).waiting = false;
             (*waiting).waiting_on = 0;
             entry.used = false;
