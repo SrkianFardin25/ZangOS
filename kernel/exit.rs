@@ -104,6 +104,9 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
                 encode(child.status) as u64,
             );
             entry(index).write(EMPTY);
+            if (*parent).live_children > 0 {
+                (*parent).live_children -= 1;
+            }
             // The child is gone for good now, so its memory goes back to be
             // handed to the next process instead of being lost.
             crate::arch::paging::destroy(child.space);
@@ -172,7 +175,7 @@ fn word_at(space: &crate::arch::paging::Space, address: u64) -> u32 {
 /// child that has ended. When one of them does not hold the kernel has lost
 /// track of a wait, and the program is about to act on an answer it did not
 /// ask for, so this stops here instead of letting it run on.
-pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
+pub fn check_answer(answer: u64, wanted: i64, status_at: u64, options: u64) {
     let me = running();
     let parent = unsafe { *entry(me) };
     // The child this answer should be about, and the first one that has ended
@@ -211,11 +214,17 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
     // A pid this answer names is fine when the child has already been reaped by
     // this very call, so the slot is empty; it is wrong only when the pid still
     // names a child that is running.
+    // A wait that answers that there is no child, or that there is nothing to
+    // report although it was ready to wait, while the process still has a live
+    // child, has lost track of that child: it is in the table and this call did
+    // not see it.
+    let lost =
+        parent.live_children > 0 && (answer == NO_CHILD || (answer == 0 && options & 1 == 0));
     let wrong_pid = named_child
         .map(|c| !c.exited && !c.stopped)
         .unwrap_or(false);
     let hidden = named.is_none() && ended.is_some();
-    if !parent.waiting && !wrong_pid && !hidden {
+    if !parent.waiting && !wrong_pid && !hidden && !lost {
         return;
     }
     let space = crate::kernel::process::space();
@@ -232,8 +241,14 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
         word_at(&space, parent.status_at)
     ));
     crate::lib::print_line(&format_args!(
-        "WAITCHK: answer {} wanted {} status_at {:#x} asked {:#x} marked waiting {}",
-        answer, wanted, status_at, parent.status_at, parent.waiting
+        "WAITCHK: answer {} wanted {} status_at {:#x} asked {:#x} waiting {} live_children {} lost {}",
+        answer,
+        wanted,
+        status_at,
+        parent.status_at,
+        parent.waiting,
+        parent.live_children,
+        lost
     ));
     crate::lib::print_line(&format_args!(
         "WAITCHK: saved rip {:#x} rsp {:#x} rax {:#x}",
