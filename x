@@ -77,8 +77,12 @@ case "${1:-build}" in
         exec qemu-system-x86_64 -m 128M -drive "format=raw,file=$IMAGE,if=ide" -serial stdio
         ;;
     test)
+        # Extra words go to the boot test: --repeat N runs each chosen session N
+        # times, --only a,b,c chooses them. A suite that runs once says nothing
+        # about a session that fails one time in ten.
         image
-        python3 scripts/boot-test.py "$IMAGE" artifacts
+        shift
+        python3 scripts/boot-test.py "$IMAGE" artifacts "$@"
         ;;
     tree)
         # How far this tree is from Linux 7.3.10's, level by level.
