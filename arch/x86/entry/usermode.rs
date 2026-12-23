@@ -23,18 +23,20 @@ pub const SYS_EXIT: u64 = 60;
 pub fn enter(space: &crate::arch::paging::Space) -> ! {
     unsafe {
         let code = program();
-        crate::arch::paging::map_range(space, PROGRAM, (code.len() + MESSAGE.len()) as u64);
-        crate::arch::paging::map_range(space, STACK_TOP, 16);
-        let target = crate::arch::paging::physical(space, PROGRAM) as *mut u8;
+        // A page gets a frame when it is first touched, so every byte asks where
+        // its own page is: the built-in program is small, but its message and
+        // its stack may still cross a page.
         for (index, byte) in code.iter().enumerate() {
-            core::ptr::write_volatile(target.add(index), *byte);
+            let at = crate::arch::paging::physical(space, PROGRAM + index as u64);
+            core::ptr::write_volatile(at as *mut u8, *byte);
         }
         for (index, byte) in MESSAGE.iter().enumerate() {
-            core::ptr::write_volatile(target.add(code.len() + index), *byte);
+            let at = crate::arch::paging::physical(space, PROGRAM + (code.len() + index) as u64);
+            core::ptr::write_volatile(at as *mut u8, *byte);
         }
-        let stack = crate::arch::paging::physical(space, STACK_TOP) as *mut u8;
         for index in 0..16 {
-            core::ptr::write_volatile(stack.add(index), 0);
+            let at = crate::arch::paging::physical(space, STACK_TOP + index);
+            core::ptr::write_volatile(at as *mut u8, 0);
         }
     }
     enter_at(PROGRAM, STACK_TOP)

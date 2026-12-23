@@ -60,6 +60,15 @@ pub(crate) fn drop_frame(frame: u64) -> bool {
 
 pub(crate) static mut FREE: u64 = 0;
 
+/// How many frames are in use right now, one per page handed out and not yet
+/// given back.
+pub(crate) static mut IN_USE: u64 = 0;
+
+/// The number of frames in use.
+pub(crate) fn in_use() -> u64 {
+    unsafe { IN_USE }
+}
+
 pub(crate) const PAGE: u64 = 4096;
 
 /// Hands out zeroed frames, one 2 MiB window at a time.
@@ -82,6 +91,7 @@ pub(crate) fn frames(count: u64) -> Option<u64> {
                 }
                 zero(run, size);
                 own(run, count);
+                IN_USE += count;
                 return Some(run);
             }
             link = run as *mut u64;
@@ -97,6 +107,7 @@ pub(crate) fn frames(count: u64) -> Option<u64> {
         NEXT_FRAME = end;
         zero(start, size);
         own(start, count);
+        IN_USE += count;
         Some(start)
     }
 }
@@ -116,6 +127,7 @@ pub(crate) fn release(start: u64, count: u64) {
         }
     }
     unsafe {
+        IN_USE -= count;
         *(start as *mut u64) = FREE;
         *((start + 8) as *mut u64) = count;
         FREE = start;

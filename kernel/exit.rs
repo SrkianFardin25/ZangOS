@@ -85,7 +85,11 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
             let parent = entry(running());
             (*parent).waiting = false;
             (*parent).waiting_on = 0;
-            core::ptr::write_volatile(status_at as *mut i32, child.status as i32);
+            paging::write_word(
+                &crate::kernel::process::space(),
+                status_at,
+                child.status as u64,
+            );
             (*entry(index)).stop_reported = true;
         }
         return child.pid;
@@ -94,11 +98,18 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         unsafe {
             let parent = entry(running());
             (*parent).waiting = false;
-            core::ptr::write_volatile(status_at as *mut i32, encode(child.status));
+            paging::write_word(
+                &crate::kernel::process::space(),
+                status_at,
+                encode(child.status) as u64,
+            );
             entry(index).write(EMPTY);
             // The child is gone for good now, so its memory goes back to be
             // handed to the next process instead of being lost.
             crate::arch::paging::destroy(child.space);
+        }
+        unsafe {
+            (*entry(running())).waits.2 += 1;
         }
         return child.pid;
     }
@@ -118,6 +129,7 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
     }
     unsafe {
         let parent = entry(running());
+        (*parent).waits.0 += 1;
         (*parent).waiting = true;
         (*parent).waiting_on = child.pid;
         (*parent).wait_options = options;
@@ -171,9 +183,7 @@ pub fn exit(status: i64) -> ! {
             // answered, and writing there would put four bytes in the middle of
             // the parent's memory.
             if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
-                paging::map_range(&parent.space, parent.status_at, 4);
-                let at = paging::physical(&parent.space, parent.status_at);
-                core::ptr::write_volatile(at as *mut i32, encode(status));
+                paging::write_word(&parent.space, parent.status_at, encode(status) as u64);
             }
             let back = entry(other);
             (*back).waiting = false;

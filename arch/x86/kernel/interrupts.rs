@@ -371,6 +371,10 @@ pub extern "C" fn fault_dispatch(frame: &Frame) {
     // (linux-7.3.10/arch/x86/mm/fault.c:1216, `do_user_addr_fault`).
     if frame.vector == 14 {
         let address = fault_address();
+        let process = crate::kernel::process::entry(crate::kernel::process::running());
+        unsafe {
+            (*process).fault = (address, frame.error);
+        }
         let space = crate::kernel::process::space();
         if frame.error & 0x1 == 0 {
             // A page of the window nobody has mapped yet: map it, and the
