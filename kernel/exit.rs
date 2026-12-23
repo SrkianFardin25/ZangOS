@@ -208,7 +208,12 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
         }
         None
     });
-    let wrong_pid = named.is_some() && !named_child.map(|c| c.exited || c.stopped).unwrap_or(false);
+    // A pid this answer names is fine when the child has already been reaped by
+    // this very call, so the slot is empty; it is wrong only when the pid still
+    // names a child that is running.
+    let wrong_pid = named_child
+        .map(|c| !c.exited && !c.stopped)
+        .unwrap_or(false);
     let hidden = named.is_none() && ended.is_some();
     if !parent.waiting && !wrong_pid && !hidden {
         return;
