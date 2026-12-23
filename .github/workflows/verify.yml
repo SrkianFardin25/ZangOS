@@ -51,6 +51,12 @@ jobs:
       - name: Clippy
         run: ./x clippy
 
+      # The gate: every folder of ours is where Linux keeps it, read against the
+      # listing committed in Documentation/, so it needs no network and gives
+      # the same answer on any machine.
+      - name: Tree is where Linux keeps it
+        run: ./x tree --strict
+
       # A report, not a gate: most of Linux's tree is not here yet, so this
       # says how far the layout has come instead of failing the build.
       - name: Tree against Linux 7.3.10
