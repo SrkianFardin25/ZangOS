@@ -150,11 +150,11 @@ Linux.
 ## 10. Userspace: BusyBox and the shell
 
 - **Linux:** not a kernel directory; the programs are BusyBox and the shell.
-- **Ours:** `user/` 29 programs (`hello`, `probe`, `chain`, `forker`, `sched`,
+- **Ours:** `user/` 30 programs (`hello`, `probe`, `chain`, `forker`, `sched`,
   `writer`, `dirs`, `big`, `ls`, `signals`, `plain`, `dup`, `tty`, `grow`,
   `sleepy`, `access`, `usercopy`, `writev`, `chmod`, `priority`, `waitq`,
   `stopkill`, `forkround`, `demand`, `cowfork`, `frames`, `guard`, `protect`,
-  `stackalign`), plus BusyBox `ash` from `scripts/fetch-busybox.py`.
+  `stackalign`, `guardstack`), plus BusyBox `ash` from `scripts/fetch-busybox.py`.
 - **Status:** partial. BusyBox `ash` runs as `/busybox`, and nine commands are
   reachable through `/bin/*` symlinks: `ls`, `cat`, `echo`, `mkdir`, `rmdir`,
   `rm`, `mv`, `wc`, `ln`.
@@ -186,10 +186,13 @@ Linux.
   `.github/workflows/verify.yml`, `.github/workflows/repro-fork.yml`.
 - **Status:** done (basic). One command builds the kernel and the image, the
   boot test drives QEMU over the serial line, CI runs it on every push.
-- **Missing:** no test sharding (the suite is serial and slow), no artifact
-  upload of serial logs on failure, no coverage, no nightly.
-- **Next step:** upload every session's serial log as a CI artifact. Done = a
-  red run has its logs attached without a re-run.
+- **Missing:** no test sharding (the suite is serial and slow), no coverage, no
+  nightly. Serial logs are uploaded: `./x test` writes
+  `artifacts/<session>-serial.log` and `verify.yml` uploads `artifacts/` with
+  `if: always()`, so a red run has its logs attached. A rerun replaces the
+  previous attempt's logs, so a red job's serial has to be saved before the
+  rerun, not after it.
+- **Next step:** shard the suite, which is serial and slow.
 - **Depends on:** nothing (cross-cutting).
 
 ## 13. Memory: allocator, paging, faults, mmap/brk
@@ -206,17 +209,25 @@ Linux.
   when the page is first touched (so a copy of a process costs its page tables
   and nothing else, proven by the `frames` session), and `mprotect` over a
   range, with the protection a page carries through a fork and a copy (proven
-  by the `protect` session).
+  by the `protect` session), and a guard page below the stack, so a stack that
+  grows without end faults at its own edge (proven by the `guardstack` session).
 - **Missing:** no swap, no page cache, no accounting, no `PROT_NONE` (a
-  protection the kernel cannot honour is refused rather than pretended), and no
-  guard inside the window: a stack that grows down into the heap is not
-  stopped. A write past the end of the window is already refused, because the
-  memory above it is the kernel's and carries no user bit (proven by the
-  `guard` session), so the window's top edge needs nothing.
-- **Next step:** a guard page inside the window, between the heap and the
-  stack, so a stack that grows past its own space faults instead of writing
-  into the heap. Done = a session where a program that recurses without end
-  ends with a fault and the heap it was next to is still intact.
+  protection the kernel cannot honour is refused rather than pretended). A
+  write past the end of the window is already refused, because the memory above
+  it is the kernel's and carries no user bit (proven by the `guard` session).
+- **Fixed 2026-12-23: the stack had no floor.** The stack starts at `0x7FF000`
+  and grows down; the program's text is at `0x400000`, and every page between
+  them was mapped on first touch, so an endless recursion wrote the whole 4 MiB
+  over the program's own code and only then died, running what the stack had
+  left there (`rsp 0x400010`, faulting address `0x26` - a number the stack
+  wrote). The heap was never the risk it was written up as: it starts at
+  `0x800000`, above the stack, so the two grow apart. One page at `0x5FF000` is
+  now never mapped (`arch/x86/mm/paging.rs`, `STACK_GUARD`), so the stack meets
+  a fault at the edge of its own space; the `guardstack` session proves it -
+  fault at `0x5ffff8`, `PROCESS: 2 ended with 139`, and the fault dump reads a
+  zero for the page instead of faulting a second time inside the kernel.
+- **Next step:** deliver `SIGCHLD` to the parent on exit, so a shell can be told
+  about a child without waiting for it (area 8's neighbour on the exit path).
 - **Depends on:** arch-CPU, boot/entry.
 
 ## 14. Scheduling

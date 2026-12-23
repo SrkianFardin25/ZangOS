@@ -342,6 +342,14 @@ pub extern "C" fn irq_dispatch(vector: u64, frame: &mut Frame) {
 /// way to tell what the machine objected to.
 /// A word of a program's memory, for a fault report.
 fn word(at: u64) -> u64 {
+    // The pointer the dump reads from may be the very page that faulted, and a
+    // blind read of it faults again - this time inside the kernel, while it is
+    // reporting a fault the program caused. A page that is not mapped for the
+    // program reads as zero instead.
+    let space = crate::kernel::process::space();
+    if crate::arch::paging::mapped(&space, at).is_none() {
+        return 0;
+    }
     unsafe { core::ptr::read_volatile(at as *const u64) }
 }
 

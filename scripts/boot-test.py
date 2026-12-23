@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 45 entries on the disk",
+    "FS: 46 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -1032,6 +1032,27 @@ SESSIONS = [
             "stackalign: the entry stack is not where Linux puts it",
             "stackalign: the first word is not the argument count",
             "stackalign: the sixteen-byte stack move did not land",
+        ],
+    },
+    {
+        # A stack that grows without end has to meet a fault, and it has to meet
+        # it before it writes into the memory beside it (os-map area 13).
+        "name": "guardstack",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "g", "u", "a", "r", "d", "s", "t", "a", "c", "k", "ret",
+        ],
+        "expect": [
+            "guardstack: the heap was marked before the recursion",
+            "guardstack: the recursion has started",
+            "guardstack: a bounded loop finished",
+            "FAULT: page fault (vector 14, error 0x6) at ",
+        ],
+        "absent": [
+            "guardstack: the recursion returned, which it cannot",
         ],
     },
     {
