@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 41 entries on the disk",
+    "FS: 42 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -943,6 +943,26 @@ SESSIONS = [
             "COW: refcount overflow",
             "COW: frame released while still shared",
         ],
+    },
+    {
+        # What a copy of a process costs in memory. The program touches two
+        # pages and forks; the pages are shared with the copy, so the copy costs
+        # its page tables and nothing else: seven frames (three for the tables
+        # and four page tables for the window), not a window's two thousand and
+        # forty-eight.
+        "name": "frames",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "f", "r", "a", "m", "e", "s", "ret",
+        ],
+        "expect": [
+            "FRAMES: the copy took 7 frames",
+            "frames: done",
+        ],
+        "absent": ["frames: mmap failed"],
     },
     {
         # A buffer a program names has to be the program's own memory. Memory

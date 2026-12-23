@@ -22,8 +22,13 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
     if slot == MAX {
         return Err(());
     }
+    let before = crate::mm::page_alloc::in_use();
     let space = paging::create().ok_or(())?;
     paging::share_window(&parent.space, &space);
+    crate::lib::print_line(&format_args!(
+        "FRAMES: the copy took {} frames",
+        crate::mm::page_alloc::in_use() - before
+    ));
     // The child holds the same pipe ends as the parent, so each one is an end
     // more: a reader must not think the writer is gone while the child has it.
     for entry in parent.fds.iter() {

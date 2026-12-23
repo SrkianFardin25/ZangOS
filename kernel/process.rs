@@ -106,6 +106,12 @@ pub(crate) struct Process {
     pub(crate) mmap_top: u64,
     /// How many pages this process has taken on a fault of its own.
     pub(crate) demand: u64,
+    /// The last fault this process took, and its error code: what the exit line
+    /// reports when a program ends without saying why.
+    pub(crate) fault: (u64, u64),
+    /// How its waits went: how many handed the machine to the child, how many
+    /// put the process to sleep, and how many answered without waiting.
+    pub(crate) waits: (u64, u64, u64),
     /// The handler a program asked to be called for a signal, and the code the
     /// kernel returns through when it does, indexed by signal number.
     /// The files this process has open. A descriptor belongs to the program
@@ -153,6 +159,8 @@ pub(crate) const EMPTY: Process = Process {
     pending_len: 0,
     pending_off: 0,
     demand: 0,
+    fault: (0, 0),
+    waits: (0, 0, 0),
     heap_top: crate::kernel::syscall::HEAP_START,
     mmap_top: crate::kernel::syscall::MMAP_START,
     fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
@@ -401,9 +409,11 @@ pub fn end_at(index: usize, status: i64) {
         }
         unsafe {
             if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
-                paging::map_range(&parent.space, parent.status_at, 4);
-                let at = paging::physical(&parent.space, parent.status_at);
-                core::ptr::write_volatile(at as *mut i32, ((status as i32) & 0xff) << 8);
+                paging::write_word(
+                    &parent.space,
+                    parent.status_at,
+                    (((status as i32) & 0xff) << 8) as u64,
+                );
             }
             let back = entry(other);
             (*back).waiting = false;
@@ -434,9 +444,7 @@ pub fn stop_at(index: usize, status: i64) {
         }
         unsafe {
             if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
-                paging::map_range(&parent.space, parent.status_at, 4);
-                let at = paging::physical(&parent.space, parent.status_at);
-                core::ptr::write_volatile(at as *mut i32, status as i32);
+                paging::write_word(&parent.space, parent.status_at, status as u64);
             }
             let back = entry(other);
             (*back).waiting = false;
@@ -547,12 +555,10 @@ pub fn stop(context: &Context, status: i64) -> ! {
         }
 
         unsafe {
-            paging::map_range(&parent.space, parent.status_at, 4);
-            let at = paging::physical(&parent.space, parent.status_at);
             // A stopped status is already in the shape a waiting parent reads:
             // the signal above, 0x7f below. It is not an exit status, so it is
             // not packed the way one is.
-            core::ptr::write_volatile(at as *mut i32, status as i32);
+            paging::write_word(&parent.space, parent.status_at, status as u64);
             let back = entry(other);
             (*back).waiting = false;
             (*back).context.rax = me.pid;

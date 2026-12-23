@@ -89,29 +89,31 @@ pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, 
             // program will find them.
             phdr = address + (table - offset) as u64;
         }
-        // A segment is usually more than a page, and the pages it lands on are
-        // not mapped until something touches them: the write below is what
-        // touches them.
-        crate::arch::paging::map_range(space, address, memory_size as u64);
-        let physical = crate::arch::paging::physical(space, address);
+        // A segment is usually more than a page, and a page gets a frame of its
+        // own when it is first touched: every block of the copy asks where the
+        // page it lands on is, and the write is what touches it.
         let mut copied = 0;
         let mut block = [0u8; disk::SECTOR_SIZE];
         while copied < file_size {
-            let take = (file_size - copied).min(block.len());
+            let at_address = address + copied as u64;
+            // A block stops at the end of the page it lands on: the page after
+            // it is a frame of its own, somewhere else in the machine.
+            let page_left = (PAGE - (at_address % PAGE)) as usize;
+            let take = (file_size - copied).min(block.len()).min(page_left);
             fs::read_at(file, offset + copied, &mut block[..take])?;
+            let physical = crate::arch::paging::physical(space, at_address);
             unsafe {
-                core::ptr::copy_nonoverlapping(
-                    block.as_ptr(),
-                    (physical as *mut u8).add(copied),
-                    take,
-                );
+                core::ptr::copy_nonoverlapping(block.as_ptr(), physical as *mut u8, take);
             }
             copied += take;
         }
-        unsafe {
-            for index in file_size..memory_size {
-                core::ptr::write_volatile((physical as *mut u8).add(index), 0);
+        let mut index = file_size;
+        while index < memory_size {
+            let physical = crate::arch::paging::physical(space, address + index as u64);
+            unsafe {
+                core::ptr::write_volatile(physical as *mut u8, 0);
             }
+            index += 1;
         }
     }
     Ok(Loaded {
@@ -143,6 +145,7 @@ fn double(image: &[u8], at: usize) -> u64 {
 // the auxiliary vector.
 
 use crate::arch::paging::{self, Space};
+use crate::mm::page_alloc::PAGE;
 
 /// Where a program's stack starts. It sits just below the heap, at the top of
 /// the range a program owns.

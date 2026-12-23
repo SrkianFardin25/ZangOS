@@ -35,12 +35,11 @@ use crate::mm::page_alloc::{drop_frame, frames, hold, owners, release, zero, FRA
 #[derive(Clone, Copy)]
 pub struct Space {
     pub pml4: u64,
-    window: u64,
 }
 
 impl Space {
     /// The space a process has before it has one: no page table, no window.
-    pub const NONE: Space = Space { pml4: 0, window: 0 };
+    pub const NONE: Space = Space { pml4: 0 };
 
     /// The page table that holds the page an address lives on.
     fn table(&self, address: u64) -> Option<u64> {
@@ -61,17 +60,12 @@ impl Space {
         let index = ((address - WINDOW) % 0x20_0000) / PAGE;
         Some((table + index * 8) as *mut u64)
     }
-
-    /// Where one page of the window sits in physical memory. The frames of a
-    /// window are one run, so this is the same arithmetic the identity map
-    /// uses.
-    fn page_at(&self, address: u64) -> u64 {
-        self.window + (address - WINDOW) / PAGE * PAGE
-    }
 }
 
 /// Builds an address space: the kernel mapped straight through, and one window
-/// of real memory for the program, with none of the window's pages mapped yet.
+/// of its own for the program. None of the window's pages has a frame yet: a
+/// page gets one when the program first touches it, so a copy that shares its
+/// parent's pages costs its page tables and nothing else.
 pub fn create() -> Option<Space> {
     // The three tables sit in one run so the whole space can be given back.
     let tables = frames(3)?;
@@ -91,13 +85,6 @@ pub fn create() -> Option<Space> {
             }
         }
     }
-    let Some(window) = frames(WINDOW_SIZE / PAGE) else {
-        for taken in window_tables.iter() {
-            release(*taken, 1);
-        }
-        release(tables, 3);
-        return None;
-    };
     unsafe {
         // The user bit has to be set at every level of the walk, not only on
         // the page the program touches.
@@ -122,7 +109,7 @@ pub fn create() -> Option<Space> {
             );
         }
     }
-    Some(Space { pml4, window })
+    Some(Space { pml4 })
 }
 
 /// Switches the machine to an address space.
@@ -165,7 +152,7 @@ pub fn map(space: &Space, address: u64) -> Option<u64> {
     if value & PRESENT != 0 {
         return Some(value & !0xFFF);
     }
-    let at = space.page_at(address);
+    let at = frames(1)?;
     unsafe {
         write(entry as u64, at | PRESENT | WRITABLE | USER);
     }
@@ -184,11 +171,13 @@ pub fn unmap(space: &Space, address: u64) -> bool {
     if value & PRESENT == 0 {
         return false;
     }
-    zero(value & !0xFFF, PAGE);
+    let page = value & !0xFFF;
+    zero(page, PAGE);
     unsafe {
         write(entry as u64, 0);
     }
     flush(address);
+    drop_frame(page);
     true
 }
 
@@ -215,6 +204,25 @@ pub fn physical(space: &Space, address: u64) -> u64 {
         },
     };
     page + (address & (PAGE - 1))
+}
+
+/// Writes a word where a program asked for it. The four bytes may land on two
+/// pages, and each page has a frame of its own, so each byte asks where its own
+/// page is; going through the page table also means a page two processes share
+/// is copied for the writer first.
+pub fn write_word(space: &Space, address: u64, value: u64) {
+    if !(WINDOW..WINDOW + WINDOW_BYTES).contains(&address) {
+        return;
+    }
+    for byte in 0..4u64 {
+        let at = physical(space, address + byte);
+        if at == 0 {
+            return;
+        }
+        unsafe {
+            core::ptr::write_volatile(at as *mut u8, (value >> (byte * 8)) as u8);
+        }
+    }
 }
 
 /// Maps every page a range touches. The kernel writes a program's memory by its
@@ -281,6 +289,9 @@ pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
         // The log line is for the memory a program asks for, its heap and its
         // mmap region: a copy of the stack, which every fork takes as soon as
         // it runs, would fill the log and tell nobody anything.
+        // The log line is for the memory a program asks for, its heap and its
+        // mmap region: a copy of the stack, which every fork takes as soon as
+        // it runs, would fill the log and tell nobody anything.
         if address >= crate::kernel::syscall::MMAP_START {
             crate::lib::print_line(&format_args!("COW: page 0x{:x} reused", address));
         }
@@ -309,35 +320,14 @@ pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
 /// Gives a whole address space back: its window, its page tables and the page
 /// table run.
 pub fn destroy(space: Space) {
-    // A page the program wrote to after a fork is a copy of its own, in a frame
-    // from outside the window's run: it goes with the space too.
+    // Every page the program has mapped owns a frame of its own, and a frame
+    // another address space also holds stays until the last owner lets go.
     let mut at = 0;
     while at < WINDOW_BYTES {
-        let address = WINDOW + at;
-        if let Some(page) = mapped(&space, address) {
-            if page != space.page_at(address) {
-                drop_frame(page);
-            }
+        if let Some(page) = mapped(&space, WINDOW + at) {
+            drop_frame(page);
         }
         at += PAGE;
-    }
-    // The window's own frames go back in runs, not one page at a time: a page
-    // at a time leaves the free list in pieces, and a window needs a run of two
-    // thousand pages. A frame another space still shares is only one owner
-    // fewer, and the run around it is given back in pieces.
-    let mut at = 0;
-    while at < WINDOW_BYTES {
-        let mut end = at;
-        while end < WINDOW_BYTES && owners(space.page_at(WINDOW + end)) <= 1 {
-            end += PAGE;
-        }
-        if end > at {
-            release(space.page_at(WINDOW + at), (end - at) / PAGE);
-            at = end;
-        } else {
-            drop_frame(space.page_at(WINDOW + at));
-            at += PAGE;
-        }
     }
     let pd = space.pml4 + 2 * PAGE;
     for slot in 0..WINDOW_TABLES {
