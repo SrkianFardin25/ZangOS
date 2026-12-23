@@ -181,6 +181,7 @@ pub fn wake_due(now: u64) {
             if (*process).used && (*process).sleeping_until != 0 && now >= (*process).sleeping_until
             {
                 (*process).sleeping_until = 0;
+                (*process).woken = 2;
                 (*process).waiting = false;
                 (*process).waiting_on = 0;
                 (*process).context.rax = 0;
