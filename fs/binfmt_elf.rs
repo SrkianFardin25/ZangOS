@@ -89,6 +89,10 @@ pub fn load(index: usize, space: &crate::arch::paging::Space) -> Result<Loaded, 
             // program will find them.
             phdr = address + (table - offset) as u64;
         }
+        // A segment is usually more than a page, and the pages it lands on are
+        // not mapped until something touches them: the write below is what
+        // touches them.
+        crate::arch::paging::map_range(space, address, memory_size as u64);
         let physical = crate::arch::paging::physical(space, address);
         let mut copied = 0;
         let mut block = [0u8; disk::SECTOR_SIZE];

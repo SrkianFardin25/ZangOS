@@ -23,6 +23,8 @@ pub const SYS_EXIT: u64 = 60;
 pub fn enter(space: &crate::arch::paging::Space) -> ! {
     unsafe {
         let code = program();
+        crate::arch::paging::map_range(space, PROGRAM, (code.len() + MESSAGE.len()) as u64);
+        crate::arch::paging::map_range(space, STACK_TOP, 16);
         let target = crate::arch::paging::physical(space, PROGRAM) as *mut u8;
         for (index, byte) in code.iter().enumerate() {
             core::ptr::write_volatile(target.add(index), *byte);

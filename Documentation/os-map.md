@@ -197,13 +197,16 @@ Linux.
 - **Ours:** `mm/page_alloc.rs`, `mm/mmap.rs`, `arch/x86/mm/paging.rs`,
   `kernel/syscall.rs` (`brk`, `mmap`, `munmap`).
 - **Status:** partial. A frame allocator, per-process page tables built at
-  exec, a heap that grows with `brk`, a bump region for `mmap`.
-- **Missing:** no demand paging (every page is mapped up front), no copy-on-
-  write, no swap, no page cache, no `mprotect`, no guard page above the
-  program window, no accounting.
-- **Next step:** map pages on the fault instead of up front. Done = a program
-  that touches a fresh `mmap` page runs without the page being mapped at
-  `mmap` time, proven by a counter in the fault path.
+  exec, pages of a program's window mapped when the program touches them (the
+  fault path maps the page and runs the instruction again), a heap that grows
+  with `brk`, a bump region for `mmap`.
+- **Missing:** no copy-on-write, no swap, no page cache, no `mprotect`, no
+  guard page above the program window, no accounting. A window's frames are
+  still taken in one run when the space is built; it is the mapping that is
+  lazy, not the allocation.
+- **Next step:** copy-on-write for fork, so a copy shares its parent's pages
+  until one of them writes. Done = a session where a fork writes one page and
+  the kernel copies one page, proven by a counter.
 - **Depends on:** arch-CPU, boot/entry.
 
 ## 14. Scheduling

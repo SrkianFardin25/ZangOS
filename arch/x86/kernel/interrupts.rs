@@ -364,7 +364,27 @@ fn fault_address() -> u64 {
 }
 
 #[no_mangle]
-pub extern "C" fn fault_dispatch(frame: &Frame) -> ! {
+pub extern "C" fn fault_dispatch(frame: &Frame) {
+    // A page of a program's window that is not mapped yet is not a fault in the
+    // program: the page is mapped and the instruction that touched it runs
+    // again. Linux does the same from its page-fault handler
+    // (linux-7.3.10/arch/x86/mm/fault.c:1216, `do_user_addr_fault`).
+    if frame.vector == 14 && frame.error & 0x1 == 0 {
+        let address = fault_address();
+        let space = crate::kernel::process::space();
+        if crate::arch::paging::map(&space, address).is_some() {
+            // Only a page a program touched itself is counted: a page the
+            // kernel maps to write into on the program's behalf is not the
+            // program asking for memory.
+            if frame.cs & 3 == 3 {
+                let process = crate::kernel::process::entry(crate::kernel::process::running());
+                unsafe {
+                    (*process).demand += 1;
+                }
+            }
+            return;
+        }
+    }
     crate::lib::print_line(&format_args!(
         "FAULT: {} (vector {}, error 0x{:x}) at rip 0x{:016x} address 0x{:016x} rsp 0x{:016x} code 0x{:016x} last call {}",
         vector_name(frame.vector),
@@ -619,10 +639,23 @@ isr_common:
     push %r15
     mov %rsp, %rdi
     call fault_dispatch
-1:
-    cli
-    hlt
-    jmp 1b
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rbp
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rbx
+    pop %rax
+    add $16, %rsp
+    iretq
     "#,
     options(att_syntax)
 );

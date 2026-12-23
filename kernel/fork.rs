@@ -23,7 +23,7 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
         return Err(());
     }
     let space = paging::create().ok_or(())?;
-    copy_window(parent.space.window, space.window);
+    paging::copy_window(&parent.space, &space);
     // The child holds the same pipe ends as the parent, so each one is an end
     // more: a reader must not think the writer is gone while the child has it.
     for entry in parent.fds.iter() {
@@ -63,13 +63,4 @@ pub fn fork(context: &Context) -> Result<u64, ()> {
         NEXT_PID += 1;
     }
     Ok(pid)
-}
-
-fn copy_window(from: u64, to: u64) {
-    let mut at = 0;
-    while at < paging::WINDOW_BYTES {
-        let value = unsafe { core::ptr::read_volatile((from + at) as *const u64) };
-        unsafe { core::ptr::write_volatile((to + at) as *mut u64, value) };
-        at += 8;
-    }
 }

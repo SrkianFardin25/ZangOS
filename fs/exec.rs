@@ -121,9 +121,7 @@ pub(crate) fn reset() {
     // A program is promised that the memory it asks for is zero. The heap and
     // the mmap region were the old program's, and it wrote in them, so they are
     // cleared before the new program can ask.
-    let space = crate::kernel::process::space();
-    let heap = crate::arch::paging::physical(&space, HEAP_START) as *mut u8;
-    unsafe {
-        core::ptr::write_bytes(heap, 0, (MMAP_END - HEAP_START) as usize);
-    }
+    // There is nothing to clear: the new image is built in a space of its own,
+    // whose frames come out of the allocator zeroed, and a page of it is mapped
+    // only when the program touches one.
 }

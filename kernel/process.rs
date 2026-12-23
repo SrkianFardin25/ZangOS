@@ -104,6 +104,8 @@ pub(crate) struct Process {
     /// another program's.
     pub(crate) heap_top: u64,
     pub(crate) mmap_top: u64,
+    /// How many pages this process has taken on a fault of its own.
+    pub(crate) demand: u64,
     /// The handler a program asked to be called for a signal, and the code the
     /// kernel returns through when it does, indexed by signal number.
     /// The files this process has open. A descriptor belongs to the program
@@ -145,11 +147,12 @@ pub(crate) const EMPTY: Process = Process {
     wait_options: 0,
     sleeping_until: 0,
     status_at: 0,
-    space: Space { pml4: 0, window: 0 },
+    space: Space::NONE,
     context: NO_CONTEXT,
     pending: [0; crate::kernel::syscall::SENDFILE_BLOCK],
     pending_len: 0,
     pending_off: 0,
+    demand: 0,
     heap_top: crate::kernel::syscall::HEAP_START,
     mmap_top: crate::kernel::syscall::MMAP_START,
     fds: [crate::kernel::syscall::CLOSED; crate::kernel::syscall::MAX_FDS],
@@ -398,6 +401,7 @@ pub fn end_at(index: usize, status: i64) {
         }
         unsafe {
             if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
+                paging::map_range(&parent.space, parent.status_at, 4);
                 let at = paging::physical(&parent.space, parent.status_at);
                 core::ptr::write_volatile(at as *mut i32, ((status as i32) & 0xff) << 8);
             }
@@ -430,6 +434,7 @@ pub fn stop_at(index: usize, status: i64) {
         }
         unsafe {
             if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
+                paging::map_range(&parent.space, parent.status_at, 4);
                 let at = paging::physical(&parent.space, parent.status_at);
                 core::ptr::write_volatile(at as *mut i32, status as i32);
             }
@@ -542,6 +547,7 @@ pub fn stop(context: &Context, status: i64) -> ! {
         }
 
         unsafe {
+            paging::map_range(&parent.space, parent.status_at, 4);
             let at = paging::physical(&parent.space, parent.status_at);
             // A stopped status is already in the shape a waiting parent reads:
             // the signal above, 0x7f below. It is not an exit status, so it is
