@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 39 entries on the disk",
+    "FS: 40 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -885,6 +885,33 @@ SESSIONS = [
             "forkround: parent lost it",
             "forkround: child lost it",
             "forkround: child lost its write",
+        ],
+    },
+    {
+        # A page a program asks for is mapped when it first touches it, not when
+        # it asks: four pages are mapped, two are touched, and the kernel counts
+        # the pages it had to map because a program touched them. Linux maps an
+        # anonymous page on the fault (mm/memory.c:5481, do_anonymous_page).
+        "name": "demand",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "d", "e", "m", "a", "n", "d", "ret",
+        ],
+        "expect": [
+            "demand: fresh page reads zero",
+            "demand: write came back",
+            "demand: second page reads zero",
+            "DEMAND: 2 pages on the fault",
+            "demand: done",
+        ],
+        "absent": [
+            "demand: fresh page was not zero",
+            "demand: write was lost",
+            "demand: second page was not zero",
+            "demand: mmap failed",
         ],
     },
     {

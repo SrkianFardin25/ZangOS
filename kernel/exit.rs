@@ -140,6 +140,12 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
 pub fn exit(status: i64) -> ! {
     let index = running();
     let me = unsafe { *entry(index) };
+    // How much of the program's memory the kernel had to map because the
+    // program touched it, rather than up front: a page fault is what a program
+    // pays for the memory it uses, and the count is how a test sees it.
+    if me.demand > 0 {
+        crate::lib::print_line(&format_args!("DEMAND: {} pages on the fault", me.demand));
+    }
     // The ends this process held go with it, or a pipe would stay open for ever
     // and a reader would wait for a writer that is already gone.
     for entry in me.fds.iter() {
@@ -165,6 +171,7 @@ pub fn exit(status: i64) -> ! {
             // answered, and writing there would put four bytes in the middle of
             // the parent's memory.
             if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES).contains(&parent.status_at) {
+                paging::map_range(&parent.space, parent.status_at, 4);
                 let at = paging::physical(&parent.space, parent.status_at);
                 core::ptr::write_volatile(at as *mut i32, encode(status));
             }

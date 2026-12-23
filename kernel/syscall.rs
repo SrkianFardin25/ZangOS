@@ -1696,7 +1696,15 @@ pub(crate) fn munmap(address: u64, length: usize) -> i64 {
         return EINVAL;
     }
     let end = end.unwrap_or(0);
-    unsafe { core::ptr::write_bytes(address as *mut u8, 0, rounded as usize) };
+    // Every page in the range goes back to being unmapped: the next touch faults
+    // it in again, and a page is wiped as it is taken out, so the mapping that
+    // lands there never starts out holding what this one wrote.
+    let space = crate::kernel::process::space();
+    let mut at = address;
+    while at < end {
+        crate::arch::paging::unmap(&space, at);
+        at += 4096;
+    }
     if end == top {
         crate::kernel::process::set_mmap_top(address);
     }
