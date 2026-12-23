@@ -24,6 +24,16 @@ unsafe fn syscall1(number: u64, first: u64) -> i64 {
 }
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall2(number: u64, first: u64, second: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -131,7 +141,8 @@ unsafe fn owner_of() -> u64 {
 }
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     unsafe {
         // A file this program makes belongs to the identity it runs as, with the
         // mode a new file gets.

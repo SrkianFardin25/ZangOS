@@ -12,6 +12,16 @@ static mut BUFFER: [u8; 32] = [0; 32];
 static mut NUMBER: [u8; 8] = [0; 8];
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -55,7 +65,8 @@ unsafe fn write_number(mut value: i64) {
 }
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     unsafe {
         let opened = syscall3(2, PATH.as_ptr() as u64, 0, 0);
         write(b"dup: opened /motd.txt on ");

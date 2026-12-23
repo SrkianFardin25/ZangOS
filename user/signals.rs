@@ -36,6 +36,16 @@ unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
 }
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall4(number: u64, first: u64, second: u64, third: u64, fourth: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -97,7 +107,8 @@ unsafe fn plain(sp: u64) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     let mut sp: u64 = 0;
     unsafe { asm!("mov {}, rsp", out(reg) sp) };
     unsafe {

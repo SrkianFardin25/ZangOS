@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 44 entries on the disk",
+    "FS: 45 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -1006,6 +1006,32 @@ SESSIONS = [
             "protect: the page stayed read-only",
             "protect: mprotect failed",
             "protect: mmap failed",
+        ],
+    },
+    {
+        # The stack a program is entered with is Linux's: the pointer sits on a
+        # sixteen-byte boundary and the first word at it is the argument count
+        # (Linux: fs/binfmt_elf.c, create_elf_tables). Rust code is compiled to
+        # be called, so the entry lines the pointer up first - a program that
+        # skips that step faults on its first sixteen-byte stack move.
+        "name": "stackalign",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "s", "t", "a", "c", "k", "a", "l", "i", "g", "n", "ret",
+        ],
+        "expect": [
+            "stackalign: the entry stack is where Linux puts it",
+            "stackalign: the first word is the argument count",
+            "stackalign: the sixteen-byte stack move landed",
+            "stackalign: done",
+        ],
+        "absent": [
+            "stackalign: the entry stack is not where Linux puts it",
+            "stackalign: the first word is not the argument count",
+            "stackalign: the sixteen-byte stack move did not land",
         ],
     },
     {

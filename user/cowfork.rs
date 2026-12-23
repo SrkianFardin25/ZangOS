@@ -24,6 +24,16 @@ unsafe fn syscall1(number: u64, first: u64) -> i64 {
 }
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -91,7 +101,8 @@ const CHILD_A: u64 = 0xDDDD_0004;
 const BEFORE_B: u64 = 0xBBBB_0002;
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     unsafe {
         // Two pages: the first is the one both processes write to, the second
         // is the one only the parent writes to, after the copy has gone.

@@ -23,6 +23,16 @@ unsafe fn syscall1(number: u64, first: u64) -> i64 {
 }
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -87,7 +97,8 @@ const VALUE: u64 = 0x1122_3344_5566_7788;
 const OTHER: u64 = 0x99AA_BBCC_DDEE_FF00;
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     unsafe {
         // Four pages, read and write, private and anonymous: the kernel hands
         // back where they start and maps none of them.

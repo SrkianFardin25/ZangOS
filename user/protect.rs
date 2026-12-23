@@ -22,6 +22,16 @@ unsafe fn syscall1(number: u64, first: u64) -> i64 {
 }
 
 #[inline(always)]
+
+core::arch::global_asm!(
+    ".section .text",
+    ".globl _start",
+    "_start:",
+    "and rsp, -16",
+    "call program_main",
+    "hlt",
+);
+
 unsafe fn syscall3(number: u64, first: u64, second: u64, third: u64) -> i64 {
     let result: i64;
     unsafe {
@@ -87,7 +97,8 @@ const MARK: u64 = 0x1111_2222_3333_4444;
 const AGAIN: u64 = 0x5555_6666_7777_8888;
 
 #[no_mangle]
-pub extern "C" fn _start() -> ! {
+#[no_mangle]
+pub extern "C" fn program_main() -> ! {
     unsafe {
         let base = syscall6(9, 0, PAGE, 3, 0x22, u64::MAX, 0);
         if base < 0 {
