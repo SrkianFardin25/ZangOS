@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 38 entries on the disk",
+    "FS: 39 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -863,6 +863,31 @@ SESSIONS = [
         ],
     },
     {
+        # A copy of a process keeps the memory its parent had, and can write its
+        # own. This is the shape of bug #95, and it passes on today's kernel: the
+        # fault was only seen under a debug build, so this stays a test rather
+        # than a marked failure. The evidence is in `user/forkround.rs`.
+        "name": "forkround",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "f", "o", "r", "k", "r", "o", "u", "n", "d", "ret",
+        ],
+        "expect": [
+            "forkround: parent kept it",
+            "forkround: child kept it",
+            "forkround: child wrote it",
+            "forkround: done",
+        ],
+        "absent": [
+            "forkround: parent lost it",
+            "forkround: child lost it",
+            "forkround: child lost its write",
+        ],
+    },
+    {
         # A buffer a program names has to be the program's own memory. Memory
         # below the window is the kernel's, and a buffer that starts inside the
         # window and ends past it is half the program's: Linux refuses both with
@@ -1282,6 +1307,11 @@ def session(image: str, artifacts: str, spec: dict) -> tuple:
     # so the bug cannot be forgotten: the day it passes, the line is gone.
     if failure and spec.get("xfail"):
         print(f"xfail: {name} ({spec['xfail']}): {failure}", flush=True)
+        return True, ""
+    # The other side of the mark: a known fault that no longer happens is news,
+    # because the mark has to come off and the bug closed.
+    if spec.get("xfail"):
+        print(f"xfail: {name} passed ({spec['xfail']}): the fault is gone, take the mark off", flush=True)
         return True, ""
     return (not failure), failure
 
