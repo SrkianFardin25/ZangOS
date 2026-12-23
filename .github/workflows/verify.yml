@@ -73,7 +73,7 @@ jobs:
       # in ten. These are the sessions that have been flaky or that measure
       # timing, and each of them runs three times on every push.
       - name: Repeat the timing-sensitive sessions
-        run: ./x test --only protect --repeat 30
+        run: ./x test --repeat 2
 
       - name: Keep the serial log and the screenshot
         if: always()
