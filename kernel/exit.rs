@@ -49,6 +49,10 @@ pub fn wait(context: &Context, wanted: i64, status_at: u64, options: u64) -> u64
         any.get_or_insert(index);
     }
     let Some(index) = news.or(any) else {
+        unsafe {
+            let parent = entry(running());
+            (*parent).waits.3 += 1;
+        }
         return NO_CHILD;
     };
     let child = unsafe { *entry(index) };
@@ -155,6 +159,12 @@ pub fn exit(status: i64) -> ! {
     // How much of the program's memory the kernel had to map because the
     // program touched it, rather than up front: a page fault is what a program
     // pays for the memory it uses, and the count is how a test sees it.
+    if me.waits != (0, 0, 0, 0) || me.woken != 0 {
+        crate::lib::print_line(&format_args!(
+            "WAITS: pid {} handoff {} block {} news {} none {} woken {}",
+            me.pid, me.waits.0, me.waits.1, me.waits.2, me.waits.3, me.woken
+        ));
+    }
     if me.demand > 0 {
         crate::lib::print_line(&format_args!("DEMAND: {} pages on the fault", me.demand));
     }
@@ -186,6 +196,23 @@ pub fn exit(status: i64) -> ! {
                 paging::write_word(&parent.space, parent.status_at, encode(status) as u64);
             }
             let back = entry(other);
+            let stored = if (paging::WINDOW..paging::WINDOW + paging::WINDOW_BYTES)
+                .contains(&parent.status_at)
+            {
+                let at = paging::physical(&parent.space, parent.status_at);
+                if at == 0 {
+                    0xdead
+                } else {
+                    unsafe { core::ptr::read_volatile(at as *const u32) as u64 }
+                }
+            } else {
+                0xbeef
+            };
+            crate::lib::print_line(&format_args!(
+                "WAKE: child {} -> parent {} status_at 0x{:x} stored 0x{:x}",
+                me.pid, parent.pid, parent.status_at, stored
+            ));
+            (*back).woken = 1;
             (*back).waiting = false;
             (*back).status_at = 0;
             (*back).context.rax = me.pid;
