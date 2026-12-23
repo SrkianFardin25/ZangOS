@@ -384,6 +384,13 @@ pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
         write(entry as u64, copy);
     }
     flush(address);
+    // EXPERIMENT: reload the whole table as well as the one page, to see
+    // whether the translation the retry uses is the stale one.
+    unsafe {
+        let mut current: u64;
+        core::arch::asm!("mov {}, cr3", out(reg) current, options(nostack, preserves_flags));
+        core::arch::asm!("mov cr3, {}", in(reg) current, options(nostack, preserves_flags));
+    }
     drop_frame(page);
     if address >= crate::kernel::syscall::MMAP_START {
         crate::lib::print_line(&format_args!("COW: page 0x{:x} copied", address));
