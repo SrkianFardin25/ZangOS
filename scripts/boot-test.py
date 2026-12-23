@@ -23,7 +23,7 @@ BOOT_LINES = [
     "IDT: loaded, 48 vectors (32 exceptions, 16 interrupts)",
     "timer: 100 Hz, keyboard on interrupt",
     "DISK: sector 0 read, signature 55aa at 510",
-    "FS: 40 entries on the disk",
+    "FS: 41 entries on the disk",
     "FS: docs/ is a directory",
     "FS: docs/readme.txt 39 bytes: docs/readme.txt: a file in a directory",
     "FS: hello.txt 18 bytes: hello from ZangOS",
@@ -912,6 +912,36 @@ SESSIONS = [
             "demand: write was lost",
             "demand: second page was not zero",
             "demand: mmap failed",
+        ],
+    },
+    {
+        # A copy of a process shares the pages its parent has touched until one
+        # of them writes to one. The writer gets a page of its own; a page whose
+        # other owner is gone is made writable again instead of copied
+        # (Linux: mm/memory.c:4417, do_wp_page, and wp_page_reuse in it).
+        "name": "cowfork",
+        "wait": ["TICKS: 200"],
+        "keys": [("q", "ELF: loaded /busybox")],
+        "type_delay": 0.15,
+        "serial_input": True,
+        "type": [
+            "slash", "c", "o", "w", "f", "o", "r", "k", "ret",
+        ],
+        "expect": [
+            "cowfork: the writer got a page of its own",
+            "cowfork: the last owner reused the page",
+            "cowfork: parent kept the shared page",
+            "COW: page 0xa00000 copied",
+            "COW: page 0xa00000 reused",
+            "cowfork: done",
+        ],
+        "absent": [
+            "cowfork: the writer lost its page",
+            "cowfork: the last owner lost the page",
+            "cowfork: parent lost the shared page",
+            "cowfork: mmap failed",
+            "COW: refcount overflow",
+            "COW: frame released while still shared",
         ],
     },
     {

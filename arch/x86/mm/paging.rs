@@ -20,6 +20,9 @@ const PRESENT: u64 = 0x1;
 const WRITABLE: u64 = 0x2;
 const USER: u64 = 0x4;
 const LARGE: u64 = 0x80;
+/// A page two address spaces share, and that has to be copied when one of them
+/// writes to it. The hardware does not know this bit; the kernel keeps it.
+const COW: u64 = 0x200;
 
 /// How many page tables the window needs: one for every 2 MiB of it.
 const WINDOW_TABLES: u64 = WINDOW_SIZE / 0x20_0000;
@@ -28,7 +31,7 @@ const WINDOW_TABLES: u64 = WINDOW_SIZE / 0x20_0000;
 // run, the second how many frames this one is. Without it a program that forks
 // a hundred times runs the machine out of memory, because nothing ever came
 // back.
-use crate::mm::page_alloc::{frames, release, zero, FRAME_END, PAGE};
+use crate::mm::page_alloc::{drop_frame, frames, hold, owners, release, zero, FRAME_END, PAGE};
 #[derive(Clone, Copy)]
 pub struct Space {
     pub pml4: u64,
@@ -166,6 +169,7 @@ pub fn map(space: &Space, address: u64) -> Option<u64> {
     unsafe {
         write(entry as u64, at | PRESENT | WRITABLE | USER);
     }
+    flush(address);
     Some(at)
 }
 
@@ -180,19 +184,37 @@ pub fn unmap(space: &Space, address: u64) -> bool {
     if value & PRESENT == 0 {
         return false;
     }
-    zero(space.page_at(address), PAGE);
+    zero(value & !0xFFF, PAGE);
     unsafe {
         write(entry as u64, 0);
     }
+    flush(address);
     true
 }
 
 /// The physical address behind a program address, for the kernel's own writes:
 /// a page the program has not touched yet is mapped on the way, the same page a
-/// fault would have mapped.
+/// fault would have mapped. A page the program wrote to after a fork lives in a
+/// frame of its own, outside the window's run, so the page table is what says
+/// where the bytes are.
 pub fn physical(space: &Space, address: u64) -> u64 {
-    let _ = map(space, address);
-    space.window + address.saturating_sub(WINDOW)
+    // A page two processes share is copied before the kernel writes into it,
+    // for the same reason a program's own write copies it: the other owner must
+    // not see what this one wrote.
+    if let Some(entry) = space.entry(address) {
+        let value = unsafe { core::ptr::read_volatile(entry) };
+        if value & COW != 0 {
+            let _ = copy_on_write(space, address);
+        }
+    }
+    let page = match mapped(space, address) {
+        Some(page) => page,
+        None => match map(space, address) {
+            Some(page) => page,
+            None => return 0,
+        },
+    };
+    page + (address & (PAGE - 1))
 }
 
 /// Maps every page a range touches. The kernel writes a program's memory by its
@@ -210,36 +232,113 @@ pub fn map_range(space: &Space, address: u64, size: u64) {
     }
 }
 
-/// Copies the pages a program has touched into another address space, and
-/// leaves the rest unmapped: the copy faults a page in when it touches one, the
-/// way the original did (linux-7.3.10/mm/memory.c:1604, `copy_page_range`).
-pub fn copy_window(from: &Space, to: &Space) {
+/// Shares the pages a program has touched with a copy of it, and leaves the
+/// rest unmapped: a page two processes share is made read-only in both, and the
+/// one that writes to it gets a copy of its own then
+/// (linux-7.3.10/mm/memory.c:1604, `copy_page_range`).
+pub fn share_window(from: &Space, to: &Space) -> u64 {
+    let mut shared = 0;
     let mut at = 0;
     while at < WINDOW_BYTES {
         let address = WINDOW + at;
-        if let Some(page) = mapped(from, address) {
-            let target = to.page_at(address);
-            let mut offset = 0;
-            while offset < PAGE {
-                let value = unsafe { core::ptr::read_volatile((page + offset) as *const u64) };
-                unsafe {
-                    core::ptr::write_volatile((target + offset) as *mut u64, value);
-                }
-                offset += 8;
+        if let (Some(page), Some(source), Some(target)) = (
+            mapped(from, address),
+            from.entry(address),
+            to.entry(address),
+        ) {
+            unsafe {
+                write(source as u64, page | PRESENT | USER | COW);
+                write(target as u64, page | PRESENT | USER | COW);
             }
-            if let Some(entry) = to.entry(address) {
-                unsafe {
-                    write(entry as u64, target | PRESENT | WRITABLE | USER);
-                }
-            }
+            // The parent is the space the machine is running in, and it may
+            // still remember this page as writable.
+            flush(address);
+            hold(page);
+            shared += 1;
         }
         at += PAGE;
     }
+    shared
+}
+
+/// A write to a page two address spaces share. The writer gets a page of its
+/// own, unless it is the last owner left, in which case the page is simply made
+/// writable again: there is nobody to share it with any more
+/// (linux-7.3.10/mm/memory.c:4417, `do_wp_page`, and its `wp_page_reuse`).
+/// Returns whether a page was copied.
+pub fn copy_on_write(space: &Space, address: u64) -> Option<bool> {
+    let entry = space.entry(address)?;
+    let value = unsafe { core::ptr::read_volatile(entry) };
+    if value & PRESENT == 0 || value & COW == 0 {
+        return None;
+    }
+    let page = value & !0xFFF;
+    if owners(page) <= 1 {
+        unsafe {
+            write(entry as u64, page | PRESENT | WRITABLE | USER);
+        }
+        flush(address);
+        // The log line is for the memory a program asks for, its heap and its
+        // mmap region: a copy of the stack, which every fork takes as soon as
+        // it runs, would fill the log and tell nobody anything.
+        if address >= crate::kernel::syscall::MMAP_START {
+            crate::lib::print_line(&format_args!("COW: page 0x{:x} reused", address));
+        }
+        return Some(false);
+    }
+    let fresh = frames(1)?;
+    let mut offset = 0;
+    while offset < PAGE {
+        let word = unsafe { core::ptr::read_volatile((page + offset) as *const u64) };
+        unsafe {
+            core::ptr::write_volatile((fresh + offset) as *mut u64, word);
+        }
+        offset += 8;
+    }
+    unsafe {
+        write(entry as u64, fresh | PRESENT | WRITABLE | USER);
+    }
+    flush(address);
+    drop_frame(page);
+    if address >= crate::kernel::syscall::MMAP_START {
+        crate::lib::print_line(&format_args!("COW: page 0x{:x} copied", address));
+    }
+    Some(true)
 }
 
 /// Gives a whole address space back: its window, its page tables and the page
 /// table run.
 pub fn destroy(space: Space) {
+    // A page the program wrote to after a fork is a copy of its own, in a frame
+    // from outside the window's run: it goes with the space too.
+    let mut at = 0;
+    while at < WINDOW_BYTES {
+        let address = WINDOW + at;
+        if let Some(page) = mapped(&space, address) {
+            if page != space.page_at(address) {
+                drop_frame(page);
+            }
+        }
+        at += PAGE;
+    }
+    // The window's own frames go back in runs, not one page at a time: a page
+    // at a time leaves the free list in pieces, and a window needs a run of two
+    // thousand pages. A frame another space still shares is only one owner
+    // fewer, and the run around it is given back in pieces.
+    let mut at = 0;
+    while at < WINDOW_BYTES {
+        let mut end = at;
+        while end < WINDOW_BYTES && owners(space.page_at(WINDOW + end)) <= 1 {
+            end += PAGE;
+        }
+        if end > at {
+            release(space.page_at(WINDOW + at), (end - at) / PAGE);
+            at = end;
+        } else {
+            drop_frame(space.page_at(WINDOW + at));
+            at += PAGE;
+        }
+    }
     let pd = space.pml4 + 2 * PAGE;
     for slot in 0..WINDOW_TABLES {
         let entry = unsafe {
@@ -247,8 +346,17 @@ pub fn destroy(space: Space) {
         };
         release(entry & !0xFFF, 1);
     }
-    release(space.window, WINDOW_SIZE / PAGE);
     release(space.pml4, 3);
+}
+
+/// Drops what the machine remembers about one page, so the next touch reads the
+/// page table again. Without it a page whose entry has just changed keeps
+/// behaving the way it did: a process would write through an entry that now says
+/// read-only, and the copy it should have made would never happen.
+fn flush(address: u64) {
+    unsafe {
+        core::arch::asm!("invlpg [{0}]", in(reg) address, options(nostack, preserves_flags));
+    }
 }
 
 unsafe fn write(at: u64, value: u64) {
