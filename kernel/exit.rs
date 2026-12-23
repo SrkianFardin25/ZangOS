@@ -214,10 +214,17 @@ pub fn check_answer(answer: u64, wanted: i64, status_at: u64) {
         return;
     }
     let space = crate::kernel::process::space();
-    crate::lib::print_line(&format_args!("WAITCHK: the answer to a wait cannot be true"));
+    crate::lib::print_line(&format_args!(
+        "WAITCHK: the answer to a wait cannot be true"
+    ));
     crate::lib::print_line(&format_args!(
         "WAITCHK: parent pid {} running {} waiting {} waiting_on {} status_at {:#x} word {:#x}",
-        parent.pid, me, parent.waiting, parent.waiting_on, parent.status_at, word_at(&space, parent.status_at)
+        parent.pid,
+        me,
+        parent.waiting,
+        parent.waiting_on,
+        parent.status_at,
+        word_at(&space, parent.status_at)
     ));
     crate::lib::print_line(&format_args!(
         "WAITCHK: answer {} wanted {} status_at {:#x} asked {:#x} marked waiting {}",
