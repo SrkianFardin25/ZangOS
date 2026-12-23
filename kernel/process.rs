@@ -565,6 +565,13 @@ pub fn stop(context: &Context, status: i64) -> ! {
             (*back).status_at = 0;
             CURRENT = other;
             paging::enter(&parent.space);
+            if (*entry(other)).waiting {
+                crate::lib::print_line(&format_args!(
+                    "SITETAG stop: pid {} resumes while waiting (on {})",
+                    (*entry(other)).pid,
+                    (*entry(other)).waiting_on
+                ));
+            }
             crate::kernel::sched::resume_at(other)
         }
     }
