@@ -91,9 +91,7 @@ pub(crate) fn frames(count: u64) -> Option<u64> {
                 }
                 zero(run, size);
                 own(run, count);
-                unsafe {
-                    IN_USE += count;
-                }
+                IN_USE += count;
                 return Some(run);
             }
             link = run as *mut u64;
@@ -109,9 +107,7 @@ pub(crate) fn frames(count: u64) -> Option<u64> {
         NEXT_FRAME = end;
         zero(start, size);
         own(start, count);
-        unsafe {
-            IN_USE += count;
-        }
+        IN_USE += count;
         Some(start)
     }
 }

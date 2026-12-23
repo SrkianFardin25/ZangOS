@@ -225,21 +225,6 @@ pub fn write_word(space: &Space, address: u64, value: u64) {
     }
 }
 
-/// Maps every page a range touches. The kernel writes a program's memory by its
-/// physical address, so a write that crosses a page boundary has to find the
-/// next page mapped too.
-pub fn map_range(space: &Space, address: u64, size: u64) {
-    if size == 0 {
-        return;
-    }
-    let mut at = address & !(PAGE - 1);
-    let end = address + size;
-    while at < end {
-        let _ = map(space, at);
-        at += PAGE;
-    }
-}
-
 /// Shares the pages a program has touched with a copy of it, and leaves the
 /// rest unmapped: a page two processes share is made read-only in both, and the
 /// one that writes to it gets a copy of its own then
