@@ -23,20 +23,20 @@ pub fn write_byte(byte: u8) {
         GROUND => match byte {
             0x1b => console.escape = ESCAPE,
             0x08 => {
-                let (row, col) = crate::drivers::video::console::vga::position();
-                crate::drivers::video::console::vga::set_position(row, col.saturating_sub(1));
+                let (row, col) = crate::drivers::video::console::vgacon::position();
+                crate::drivers::video::console::vgacon::set_position(row, col.saturating_sub(1));
             }
-            b'\n' => crate::drivers::video::console::vga::line_feed(),
+            b'\n' => crate::drivers::video::console::vgacon::line_feed(),
             b'\r' => {
-                let (row, _) = crate::drivers::video::console::vga::position();
-                crate::drivers::video::console::vga::set_position(row, 0);
+                let (row, _) = crate::drivers::video::console::vgacon::position();
+                crate::drivers::video::console::vgacon::set_position(row, 0);
             }
             b'\t' => {
-                let (row, col) = crate::drivers::video::console::vga::position();
-                crate::drivers::video::console::vga::set_position(row, (col / 8 + 1) * 8);
+                let (row, col) = crate::drivers::video::console::vgacon::position();
+                crate::drivers::video::console::vgacon::set_position(row, (col / 8 + 1) * 8);
             }
             0x07 => {}
-            0x20..=0x7e => crate::drivers::video::console::vga::write_byte(byte),
+            0x20..=0x7e => crate::drivers::video::console::vgacon::write_byte(byte),
             // Other control bytes have no effect on this screen.
             _ => {}
         },
@@ -87,45 +87,45 @@ pub fn write_byte(byte: u8) {
 
 /// Carries out one control sequence, given the byte that ended it.
 fn control_sequence(console: &mut Console, final_byte: u8) {
-    let (row, col) = crate::drivers::video::console::vga::position();
-    let (width, height) = crate::drivers::video::console::vga::size();
+    let (row, col) = crate::drivers::video::console::vgacon::position();
+    let (width, height) = crate::drivers::video::console::vgacon::size();
     match final_byte {
         // CUP: put the cursor at a row and a column, counted from one.
         b'H' | b'f' => {
             let to_row = parameter(console, 0, 1).saturating_sub(1) as usize;
             let to_col = parameter(console, 1, 1).saturating_sub(1) as usize;
-            crate::drivers::video::console::vga::set_position(to_row, to_col);
+            crate::drivers::video::console::vgacon::set_position(to_row, to_col);
         }
         // ED: erase the screen from the cursor, to the cursor, or whole.
         b'J' => match parameter(console, 0, 0) {
-            0 => crate::drivers::video::console::vga::erase(
+            0 => crate::drivers::video::console::vgacon::erase(
                 row,
                 col,
                 width * height - (row * width + col),
             ),
-            1 => crate::drivers::video::console::vga::erase(0, 0, row * width + col + 1),
-            _ => crate::drivers::video::console::vga::erase(0, 0, width * height),
+            1 => crate::drivers::video::console::vgacon::erase(0, 0, row * width + col + 1),
+            _ => crate::drivers::video::console::vgacon::erase(0, 0, width * height),
         },
         // EL: erase part of the line the cursor is on.
         b'K' => match parameter(console, 0, 0) {
-            0 => crate::drivers::video::console::vga::erase(row, col, width - col),
-            1 => crate::drivers::video::console::vga::erase(row, 0, col + 1),
-            _ => crate::drivers::video::console::vga::erase(row, 0, width),
+            0 => crate::drivers::video::console::vgacon::erase(row, col, width - col),
+            1 => crate::drivers::video::console::vgacon::erase(row, 0, col + 1),
+            _ => crate::drivers::video::console::vgacon::erase(row, 0, width),
         },
         // CUU, CUD, CUF, CUB: move the cursor without drawing.
-        b'A' => crate::drivers::video::console::vga::set_position(
+        b'A' => crate::drivers::video::console::vgacon::set_position(
             row.saturating_sub(parameter(console, 0, 1) as usize),
             col,
         ),
-        b'B' => crate::drivers::video::console::vga::set_position(
+        b'B' => crate::drivers::video::console::vgacon::set_position(
             row + parameter(console, 0, 1) as usize,
             col,
         ),
-        b'C' => crate::drivers::video::console::vga::set_position(
+        b'C' => crate::drivers::video::console::vgacon::set_position(
             row,
             col + parameter(console, 0, 1) as usize,
         ),
-        b'D' => crate::drivers::video::console::vga::set_position(
+        b'D' => crate::drivers::video::console::vgacon::set_position(
             row,
             col.saturating_sub(parameter(console, 0, 1) as usize),
         ),

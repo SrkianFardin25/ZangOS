@@ -168,7 +168,7 @@ places a second architecture would have to look at:
   `arch/` because a disk and a screen are devices rather than the instruction
   set, but a machine without port-mapped I/O would have to provide different
   drivers behind the same functions (`disk::read_sector`, `serial::write_byte`,
-  `vga::write_byte`).
+  `vgacon::write_byte`).
 - **`Context` is `#[repr(C)]` with x86_64's register names.** It is in `arch/`,
   but the generic scheduler stores it, copies it and hands it back, so a port
   has to supply a `Context` that the generic code can copy and that its own

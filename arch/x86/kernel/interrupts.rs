@@ -259,7 +259,7 @@ pub extern "C" fn syscall_dispatch(frame: &Frame) {
             for index in 0..frame.rdx as usize {
                 let byte = unsafe { core::ptr::read_volatile(buffer.add(index)) };
                 crate::drivers::tty::serial::write_byte(byte);
-                crate::drivers::video::console::vga::write_byte(byte);
+                crate::drivers::video::console::vgacon::write_byte(byte);
             }
         }
         crate::arch::usermode::SYS_EXIT => {

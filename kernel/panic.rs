@@ -3,7 +3,7 @@
 //!
 //! Linux keeps this in `linux-7.3.10/kernel/panic.c`.
 
-use crate::drivers::{tty::serial, video::console::vga};
+use crate::drivers::{tty::serial, video::console::vgacon};
 use crate::lib::LineWriter;
 use core::panic::PanicInfo;
 
@@ -11,7 +11,7 @@ use core::panic::PanicInfo;
 fn panic(info: &PanicInfo) -> ! {
     let mut out = LineWriter;
     let _ = core::fmt::write(&mut out, format_args!("PANIC: {}", info.message()));
-    vga::newline();
+    vgacon::newline();
     serial::write_str("\n");
     loop {
         core::hint::spin_loop();
