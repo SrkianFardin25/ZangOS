@@ -1,4 +1,14 @@
 //! The 80x25 text buffer at 0xB8000, which is what the screen shows.
+//!
+//! Linux keeps this in `linux-7.3.10/drivers/video/console/vgacon.c`:
+//! `vga_vram_base = 0xb8000` at 258, with the column and line counts copied
+//! from `screen_info` at 215-216 (both in `vgacon_startup`, 184), then
+//! `vgacon_init` at 372, `vgacon_cursor` at 508 and `vgacon_scroll` at 1138.
+//! `vgacon_clear` (1190) and `vgacon_putcs` (1192) are empty there: a Linux
+//! vc keeps a screen buffer (`vc_screenbuf`) that vgacon copies to and from
+//! the card's memory (`scr_memcpyw`, 637 and 1134), and `do_update_region`
+//! (`drivers/tty/vt/vt.c:630`) hands runs of it to `con_putcs`. This file
+//! writes the buffer at 0xB8000 directly.
 
 const BUFFER: *mut u16 = 0xB8000 as *mut u16;
 const WIDTH: usize = 80;

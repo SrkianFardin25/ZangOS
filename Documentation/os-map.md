@@ -76,7 +76,7 @@ Linux.
   `drivers/char/` 216, `drivers/video/` 535, `drivers/input/` 480 files.
 - **Ours:** `drivers/ata/disk.rs`, `drivers/tty/n_tty.rs`,
   `drivers/tty/serial/port.rs`, `drivers/tty/vt/console.rs`,
-  `drivers/video/console/vga.rs`, `drivers/input/keyboard/atkbd.rs`.
+  `drivers/video/console/vgacon.rs`, `drivers/input/keyboard/atkbd.rs`.
 - **Status:** partial. ATA PIO read of the disk image, polled 16550 serial, VGA
   text, PS/2 keyboard through IRQ 1.
 - **Missing:** no write path to the disk, no DMA, no interrupts from ATA, no

@@ -378,7 +378,7 @@ fn push(byte: u8) {
 fn write(bytes: &[u8]) {
     for byte in bytes {
         crate::drivers::tty::serial::write_byte(*byte);
-        crate::drivers::video::console::vga::write_byte(*byte);
+        crate::drivers::video::console::vgacon::write_byte(*byte);
     }
 }
 

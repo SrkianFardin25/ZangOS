@@ -6,7 +6,7 @@
 //! port, and reads keys from the PS/2 keyboard.
 
 use crate::arch::{gdt, interrupts, paging, pic, timer, usermode};
-use crate::drivers::{ata::disk, input::keyboard, tty::serial, video::console::vga};
+use crate::drivers::{ata::disk, input::keyboard, tty::serial, video::console::vgacon};
 use crate::fs;
 use crate::fs::binfmt_elf;
 use crate::kernel::process;
@@ -20,7 +20,7 @@ const VERSION: &str = "0.1";
 #[no_mangle]
 pub extern "C" fn kmain() -> ! {
     serial::init();
-    vga::clear();
+    vgacon::clear();
 
     print_line(&format_args!("{} {}", NAME, VERSION));
     print_line(&format_args!("booted from the BIOS into 64-bit long mode"));
